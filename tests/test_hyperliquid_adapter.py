@@ -12,6 +12,14 @@ def make_adapter():
     info = MagicMock()
     exch = MagicMock()
     exch.order.return_value = _ok_order()
+    # metadata used by price/size snapping
+    info.meta.return_value = {"universe": [{"name": "ETH", "szDecimals": 4}]}
+    info.spot_meta.return_value = {
+        "tokens": [{"index": 0, "name": "USDC", "szDecimals": 0},
+                   {"index": 1, "name": "ETH", "szDecimals": 4}],
+        "universe": [{"name": "ETH/USDC", "tokens": [1, 0]}],
+    }
+    info.name_to_coin = {"ETH/USDC": "ETH/USDC"}
     a = HyperliquidAdapter(
         info=info, exchange=exch, account_address="0xacct",
         builder_address="0xbuilder", builder_fee_tenths_bp=20)

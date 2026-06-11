@@ -3,8 +3,9 @@ from deltafarm.core.exchanges.base import ExchangeAdapter, OrderResult, Position
 
 class FakeAdapter(ExchangeAdapter):
     def __init__(self, mid_px=2000.0, funding_hourly=0.00005,
-                 builder=None, fail_perp=False):
+                 builder=None, fail_perp=False, spot_mid_px=None):
         self._mid = mid_px
+        self._spot_mid = spot_mid_px if spot_mid_px is not None else mid_px
         self._funding = funding_hourly
         self._builder = builder or {"b": "0xbuilder", "f": 20}
         self._fail_perp = fail_perp
@@ -15,6 +16,7 @@ class FakeAdapter(ExchangeAdapter):
         self._spot: dict[str, float] = {}
 
     def mid(self, coin): return self._mid
+    def spot_mid(self, pair): return self._spot_mid
     def funding(self, coin): return self._funding
     def perp_positions(self): return list(self._positions)
     def spot_balance(self, coin): return self._spot.get(coin, 0.0)

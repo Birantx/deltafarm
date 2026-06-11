@@ -51,20 +51,27 @@ class BasisStrategy:
                 f"{self.coin} funding {funding} over {self.hold_hours}h "
                 f"does not clear round-trip cost")
 
-        mid = self.a.mid(self.coin)
-        sz = round(self.size_usd / mid, 4)
+        # Coin-neutral size off the perp mid (the leg carrying the code is the
+        # reference); the adapter rounds sz to the asset's szDecimals.
+        perp_mid = self.a.mid(self.coin)
+        sz = self.size_usd / perp_mid
+
+        # Each leg prices off its OWN book — spot and perp mids differ. The
+        # adapter snaps every price to the venue's tick rules.
+        spot_pair = self._spot_symbol()
+        spot_mid = self.a.spot_mid(spot_pair)
 
         # Leg 1: long spot (marketable buy)
-        spot = self.a.place_spot_order(self._spot_symbol(), is_buy=True, sz=sz,
-                                       limit_px=mid * (1 + SLIPPAGE))
+        spot = self.a.place_spot_order(spot_pair, is_buy=True, sz=sz,
+                                       limit_px=spot_mid * (1 + SLIPPAGE))
         if not spot.filled:
             raise LegFailure(f"spot leg not filled: {spot.raw}")
 
         # Leg 2: short perp (marketable sell, builder code attached)
         perp = self.a.place_perp_order(self.coin, is_buy=False, sz=sz,
-                                       limit_px=mid * (1 - SLIPPAGE))
+                                       limit_px=perp_mid * (1 - SLIPPAGE))
         if not perp.filled:
             # unwind the spot leg — never hold naked delta
-            self.a.place_spot_order(self._spot_symbol(), is_buy=False, sz=sz,
-                                    limit_px=mid * (1 - SLIPPAGE))
+            self.a.place_spot_order(spot_pair, is_buy=False, sz=sz,
+                                    limit_px=spot_mid * (1 - SLIPPAGE))
             raise LegFailure(f"perp leg failed, spot unwound: {perp.raw}")

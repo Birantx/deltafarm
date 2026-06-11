@@ -21,5 +21,7 @@ def flatten(adapter: ExchangeAdapter, spot_coin: str) -> None:
                                  limit_px=px, reduce_only=True)
     bal = adapter.spot_balance(spot_coin)
     if bal > 0:
-        adapter.place_spot_order(spot_coin, is_buy=False, sz=bal,
-                                 limit_px=mid * (1 - SLIPPAGE))
+        spot_pair = f"{spot_coin}/USDC"
+        spot_mid = adapter.spot_mid(spot_pair)
+        adapter.place_spot_order(spot_pair, is_buy=False, sz=bal,
+                                 limit_px=spot_mid * (1 - SLIPPAGE))

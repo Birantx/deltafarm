@@ -24,7 +24,12 @@ class ExchangeAdapter(ABC):
     """Uniform venue interface. Week-1: Hyperliquid only."""
 
     @abstractmethod
-    def mid(self, coin: str) -> float: ...
+    def mid(self, coin: str) -> float:
+        """Perp mid for `coin` (used for sizing + the perp leg)."""
+
+    @abstractmethod
+    def spot_mid(self, pair: str) -> float:
+        """Spot mid for a pair like 'HYPE/USDC' (the spot book differs from perp)."""
 
     @abstractmethod
     def funding(self, coin: str) -> float:

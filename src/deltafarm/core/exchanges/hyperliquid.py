@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from ..execution.builder import build_builder_param
 from .base import ExchangeAdapter, OrderResult, Position
+from .pricing import round_price, round_size
 
 GTC = {"limit": {"tif": "Gtc"}}
 IOC = {"limit": {"tif": "Ioc"}}
+DEFAULT_SZ_DECIMALS = 2
 
 
 def _parse_order_result(raw: dict) -> OrderResult:
@@ -28,9 +30,36 @@ class HyperliquidAdapter(ExchangeAdapter):
         self._exch = exchange
         self._acct = account_address.lower()
         self._builder = build_builder_param(builder_address, builder_fee_tenths_bp)
+        self._perp_szdec: dict | None = None
+        self._spot_szdec: dict | None = None  # keyed by canonical pair name (@idx)
+
+    # --- asset metadata (lazy + cached) ---
+    def _perp_sz_decimals(self, coin: str) -> int:
+        if self._perp_szdec is None:
+            meta = self._info.meta()
+            self._perp_szdec = {a["name"]: int(a["szDecimals"])
+                                for a in meta["universe"]}
+        return self._perp_szdec.get(coin, DEFAULT_SZ_DECIMALS)
+
+    def _spot_canonical(self, pair: str) -> str:
+        # "HYPE/USDC" -> "@1035" (canonical name used by all_mids / universe)
+        return self._info.name_to_coin.get(pair, pair)
+
+    def _spot_sz_decimals(self, pair: str) -> int:
+        if self._spot_szdec is None:
+            sm = self._info.spot_meta()
+            tok = {t["index"]: t for t in sm["tokens"]}
+            self._spot_szdec = {
+                p["name"]: int(tok[p["tokens"][0]]["szDecimals"])
+                for p in sm["universe"]
+            }
+        return self._spot_szdec.get(self._spot_canonical(pair), DEFAULT_SZ_DECIMALS)
 
     def mid(self, coin: str) -> float:
         return float(self._info.all_mids()[coin])
+
+    def spot_mid(self, pair: str) -> float:
+        return float(self._info.all_mids()[self._spot_canonical(pair)])
 
     def funding(self, coin: str) -> float:
         meta, ctxs = self._info.meta_and_asset_ctxs()
@@ -58,12 +87,18 @@ class HyperliquidAdapter(ExchangeAdapter):
         return 0.0
 
     def place_perp_order(self, coin, is_buy, sz, limit_px, reduce_only=False):
+        szdec = self._perp_sz_decimals(coin)
+        sz = round_size(sz, szdec)
+        limit_px = round_price(limit_px, szdec, is_spot=False)
         raw = self._exch.order(
             coin, is_buy, sz, limit_px, IOC,
             reduce_only=reduce_only, builder=self._builder)  # INVARIANT
         return _parse_order_result(raw)
 
     def place_spot_order(self, coin, is_buy, sz, limit_px):
+        szdec = self._spot_sz_decimals(coin)
+        sz = round_size(sz, szdec)
+        limit_px = round_price(limit_px, szdec, is_spot=True)
         raw = self._exch.order(coin, is_buy, sz, limit_px, IOC, builder=None)
         return _parse_order_result(raw)
 
