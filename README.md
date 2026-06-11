@@ -72,6 +72,26 @@ wallet — that's a one-time setup on the operator's side, not yours. (Hyperliqu
 requires builder-code addresses to be in Standard mode to accrue fees; trader
 accounts have no such requirement.)
 
+## Operator onboarding gotchas (learned the hard way on testnet)
+
+Setting up the **builder** wallet for the first time? Two Hyperliquid behaviors
+will bite you if you don't know them:
+
+1. **A brand-new wallet must receive a deposit before it can do *anything*.**
+   HL rejects mode changes, transfers, and approvals from an unfunded address
+   with `"Must deposit before performing actions"`. Fund the wallet first (faucet
+   on testnet, or a deposit on mainnet), *then* configure it.
+2. **A Unified Account can't send USDC out** (`"Action disabled when unified
+   account is active"`), and **builder addresses must be in Standard mode anyway**
+   (see above). So the builder wallet is a *dedicated, Standard-mode* wallet,
+   funded independently — not your unified trading account, and not funded by an
+   outbound transfer from it.
+
+To switch a wallet to Standard mode programmatically:
+`Exchange(wallet, url).user_set_abstraction(addr.lower(), "disabled")`.
+
+Again: **this is operator (builder) setup. Traders/users do none of it.**
+
 ## Quick start
 
 ```bash
