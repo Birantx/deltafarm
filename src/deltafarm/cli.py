@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 
-def _ceiling_str(builder_fee_tenths_bp: int) -> str:
-    # tenths-bp -> fraction. 20 tenths-bp = 2 bp = 0.0002
-    frac = builder_fee_tenths_bp / 1e5
-    return f"{frac:.4f}"
+def _max_fee_rate_str(builder_fee_tenths_bp: int) -> str:
+    """HL `approveBuilderFee` wants a PERCENT string with a '%' sign, e.g.
+    "0.02%". The fee is in tenths of a basis point: 1 tenth-bp = 0.001%, so
+    percent = tenths_bp / 1000. 20 -> "0.02%", 100 -> "0.1%"."""
+    pct = builder_fee_tenths_bp / 1000.0          # tenths-of-bp -> percent
+    s = f"{pct:.3f}".rstrip("0").rstrip(".")
+    return f"{s}%"
 
 
 def approve_builder(exchange, builder_address: str,
@@ -12,7 +15,7 @@ def approve_builder(exchange, builder_address: str,
     """Approve the builder fee ceiling. `exchange` MUST be built from the
     MAIN wallet key, never the agent key."""
     return exchange.approve_builder_fee(
-        builder_address.lower(), _ceiling_str(builder_fee_tenths_bp))
+        builder_address.lower(), _max_fee_rate_str(builder_fee_tenths_bp))
 
 
 import argparse
