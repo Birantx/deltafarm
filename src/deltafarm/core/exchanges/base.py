@@ -20,6 +20,12 @@ class Position:
     entry_px: float | None
 
 
+@dataclass(frozen=True)
+class BookQuote:
+    bid: float          # best bid price
+    ask: float          # best ask price
+
+
 class ExchangeAdapter(ABC):
     """Uniform venue interface. Week-1: Hyperliquid only."""
 
@@ -30,6 +36,14 @@ class ExchangeAdapter(ABC):
     @abstractmethod
     def spot_mid(self, pair: str) -> float:
         """Spot mid for a pair like 'HYPE/USDC' (the spot book differs from perp)."""
+
+    @abstractmethod
+    def book(self, coin: str) -> "BookQuote":
+        """Best bid/ask for the perp book of `coin`."""
+
+    @abstractmethod
+    def spot_book(self, pair: str) -> "BookQuote":
+        """Best bid/ask for the spot book of a pair like 'HYPE/USDC'."""
 
     @abstractmethod
     def funding(self, coin: str) -> float:

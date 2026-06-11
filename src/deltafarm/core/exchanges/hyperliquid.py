@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from ..execution.builder import build_builder_param
-from .base import ExchangeAdapter, OrderResult, Position
+from .base import ExchangeAdapter, OrderResult, Position, BookQuote
 from .pricing import round_price, round_size
 
 GTC = {"limit": {"tif": "Gtc"}}
@@ -60,6 +60,17 @@ class HyperliquidAdapter(ExchangeAdapter):
 
     def spot_mid(self, pair: str) -> float:
         return float(self._info.all_mids()[self._spot_canonical(pair)])
+
+    def _l2_best(self, name: str) -> BookQuote:
+        snap = self._info.l2_snapshot(name)
+        bids, asks = snap["levels"][0], snap["levels"][1]
+        return BookQuote(bid=float(bids[0]["px"]), ask=float(asks[0]["px"]))
+
+    def book(self, coin: str) -> BookQuote:
+        return self._l2_best(coin)
+
+    def spot_book(self, pair: str) -> BookQuote:
+        return self._l2_best(self._spot_canonical(pair))
 
     def funding(self, coin: str) -> float:
         meta, ctxs = self._info.meta_and_asset_ctxs()

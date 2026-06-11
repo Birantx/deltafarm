@@ -1,11 +1,12 @@
-from deltafarm.core.exchanges.base import ExchangeAdapter, OrderResult, Position
+from deltafarm.core.exchanges.base import ExchangeAdapter, OrderResult, Position, BookQuote
 
 
 class FakeAdapter(ExchangeAdapter):
     def __init__(self, mid_px=2000.0, funding_hourly=0.00005,
-                 builder=None, fail_perp=False, spot_mid_px=None):
+                 builder=None, fail_perp=False, spot_mid_px=None, spread_bps=4.0):
         self._mid = mid_px
         self._spot_mid = spot_mid_px if spot_mid_px is not None else mid_px
+        self._spread = spread_bps / 1e4
         self._funding = funding_hourly
         self._builder = builder or {"b": "0xbuilder", "f": 20}
         self._fail_perp = fail_perp
@@ -18,6 +19,14 @@ class FakeAdapter(ExchangeAdapter):
     def mid(self, coin): return self._mid
     def spot_mid(self, pair): return self._spot_mid
     def funding(self, coin): return self._funding
+
+    def book(self, coin):
+        h = self._mid * self._spread / 2
+        return BookQuote(bid=self._mid - h, ask=self._mid + h)
+
+    def spot_book(self, pair):
+        h = self._spot_mid * self._spread / 2
+        return BookQuote(bid=self._spot_mid - h, ask=self._spot_mid + h)
     def perp_positions(self): return list(self._positions)
     def spot_balance(self, coin): return self._spot.get(coin, 0.0)
 
