@@ -85,3 +85,25 @@ class BasisStrategy:
             self.a.place_spot_order(spot_pair, is_buy=False, sz=sz,
                                     limit_px=unwind_px)
             raise LegFailure(f"perp leg failed, spot unwound: {perp.raw}")
+
+    def exit(self) -> list:
+        """Graceful close: buy back the short perp (reduce-only) and sell the
+        spot leg, each crossing its own book. Returns every OrderResult — the
+        caller MUST check `.filled` (kill-switch honesty contract)."""
+        results = []
+        for pos in self.a.perp_positions():
+            if pos.coin != self.coin or pos.szi == 0:
+                continue
+            is_buy = pos.szi < 0   # short -> buy to close
+            px = marketable_limit_px(is_buy, self.a.book(self.coin),
+                                     self.slippage_bps)
+            results.append(self.a.place_perp_order(
+                self.coin, is_buy=is_buy, sz=abs(pos.szi),
+                limit_px=px, reduce_only=True))
+        bal = self.a.spot_balance(self.coin)
+        if bal > 0:
+            px = marketable_limit_px(False, self.a.spot_book(self._spot_symbol()),
+                                     self.slippage_bps)
+            results.append(self.a.place_spot_order(
+                self._spot_symbol(), is_buy=False, sz=bal, limit_px=px))
+        return results

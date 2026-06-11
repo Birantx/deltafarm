@@ -20,6 +20,7 @@ def approve_builder(exchange, builder_address: str,
 
 import argparse
 import os
+import time
 import eth_account
 from dotenv import load_dotenv
 from hyperliquid.exchange import Exchange
@@ -28,9 +29,13 @@ from hyperliquid.utils import constants
 
 from .config import Config
 from .core.exchanges.hyperliquid import HyperliquidAdapter
+from .core.exchanges.paper import PaperAdapter
 from .core.risk.killswitch import flatten
 from .strategies.basis import BasisStrategy
+from .strategies.monitor import run_monitor
 from .accounting.log import append_event
+from .accounting.funding import realized_funding_usd
+from .accounting.pnl import compute_pnl, builder_fee_usd
 
 LOG_PATH = "events.jsonl"
 
@@ -40,23 +45,37 @@ def _url(network: str) -> str:
         else constants.TESTNET_API_URL
 
 
-def _adapter(cfg: Config) -> HyperliquidAdapter:
+def _adapter(cfg: Config, paper: bool = False):
     url = _url(cfg.network)
     agent = eth_account.Account.from_key(cfg.agent_key)
     exch = Exchange(agent, url, account_address=cfg.account_address)
     info = Info(url, skip_ws=True)
-    return HyperliquidAdapter(info, exch, cfg.account_address,
+    live = HyperliquidAdapter(info, exch, cfg.account_address,
                               cfg.builder_address, cfg.builder_fee_tenths_bp)
+    return PaperAdapter(live) if paper else live
+
+
+def _strategy(adapter, cfg: Config) -> BasisStrategy:
+    return BasisStrategy(adapter, cfg.pair_coin, cfg.size_usd,
+                         cfg.expected_hold_hours, cfg.taker_fee_bps,
+                         cfg.builder_fee_tenths_bp, cfg.max_order_usd,
+                         cfg.max_notional_usd, cfg.slippage_bps,
+                         cfg.max_spread_bps)
 
 
 def main() -> None:
     # Parse args BEFORE touching config so `--help` and usage errors work
     # without a fully-populated .env.
     p = argparse.ArgumentParser(prog="deltafarm")
-    p.add_argument("cmd", choices=["approve-builder", "run", "status", "flatten"])
+    p.add_argument("cmd", choices=["approve-builder", "run", "status",
+                                   "flatten", "monitor", "pnl"])
     p.add_argument("--force", action="store_true",
                    help="run: bypass the funding-edge gate (rails proof only; "
                         "caps + leg unwind still apply)")
+    p.add_argument("--paper", action="store_true",
+                   help="dry-run: live data, simulated orders, places NOTHING")
+    p.add_argument("--iters", type=int, default=None,
+                   help="monitor: stop after N polls (default: run forever)")
     args = p.parse_args()
 
     load_dotenv()
@@ -71,7 +90,7 @@ def main() -> None:
                               cfg.builder_fee_tenths_bp))
         return
 
-    a = _adapter(cfg)
+    a = _adapter(cfg, paper=args.paper)
     if args.cmd == "status":
         print("perp:", a.perp_positions())
         print("spot:", cfg.pair_coin, a.spot_balance(cfg.pair_coin))
@@ -89,16 +108,32 @@ def main() -> None:
         else:
             print(f"flattened — {len(results)} close order(s) filled")
     elif args.cmd == "run":
-        s = BasisStrategy(a, cfg.pair_coin, cfg.size_usd,
-                          cfg.expected_hold_hours, cfg.taker_fee_bps,
-                          cfg.builder_fee_tenths_bp, cfg.max_order_usd,
-                          cfg.max_notional_usd)
+        s = _strategy(a, cfg)
         s.enter(force=args.force)
         append_event(LOG_PATH, {"kind": "enter", "coin": cfg.pair_coin,
                                 "size_usd": cfg.size_usd,
-                                "forced": args.force,
+                                "paper": args.paper, "forced": args.force,
                                 "funding": a.funding(cfg.pair_coin)})
-        print("entered basis pair" + (" (forced)" if args.force else ""))
+        print(("[paper] " if args.paper else "") + "entered basis pair"
+              + (" (forced)" if args.force else ""))
+    elif args.cmd == "monitor":
+        s = _strategy(a, cfg)
+        delta_tol = 0.02 * cfg.size_usd   # 2% of notional
+        action = run_monitor(
+            s, a, coin=cfg.pair_coin, delta_tolerance_usd=delta_tol,
+            poll_interval_secs=cfg.poll_interval_secs,
+            on_event=lambda e: append_event(LOG_PATH, e),
+            sleep=time.sleep, max_iters=args.iters)
+        print(f"monitor stopped: {action.value}")
+    elif args.cmd == "pnl":
+        start_ms = int((time.time() - 24 * 3600) * 1000)
+        funding = realized_funding_usd(a.funding_history(start_ms), cfg.pair_coin) \
+            if hasattr(a, "funding_history") else 0.0
+        bfee = builder_fee_usd(cfg.size_usd, cfg.builder_fee_tenths_bp, sides=2)
+        taker = cfg.size_usd * (cfg.taker_fee_bps / 1e4) * 2 * 2  # 2 legs x 2 sides
+        p = compute_pnl(funding, taker, bfee)
+        print(f"funding={p.funding_usd:.4f}  fees={p.fees_usd:.4f}  "
+              f"builder_fee_routed={p.builder_fee_usd:.4f}  net={p.net_usd:.4f}")
 
 
 if __name__ == "__main__":
