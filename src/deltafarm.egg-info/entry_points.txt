@@ -1,2 +1,0 @@
-[console_scripts]
-deltafarm = deltafarm.cli:main
