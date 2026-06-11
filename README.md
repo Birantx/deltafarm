@@ -5,10 +5,11 @@ A **non-custodial, deterministic** delta-neutral funding/points farming bot for
 pair so your net price exposure stays ~flat while the short perp leg collects
 funding (and accrues points/volume on your own account).
 
-> **Status: Week-1 rails proof.** Single-venue (Hyperliquid only): long HL spot,
-> short HL perp. Cross-venue hedging, paper-mode hardening, and a dashboard are
-> later milestones. This is working, tested software — not investment advice and
-> not a yield guarantee.
+> **Status: Week-2 hardened single-venue loop.** Single-venue (Hyperliquid only):
+> long HL spot, short HL perp. Marketable orders now price off the live order book,
+> there's a paper/dry-run mode, a monitor loop, and funding/PnL accounting.
+> Cross-venue hedging and a dashboard are later milestones. This is working, tested
+> software — not investment advice and not a yield guarantee.
 
 ## What it does
 
@@ -17,10 +18,21 @@ funding (and accrues points/volume on your own account).
   period clears the full round-trip cost (both legs, both sides, including the
   builder fee). Thin or negative funding ⇒ it refuses to trade. See
   `strategies/economics.py`.
+- **Book-based marketable pricing:** every order crosses the live order book
+  (lifts the best ask to buy, hits the best bid to sell) instead of guessing a
+  `mid ± fixed-%` price — so the full pair actually fills. A **spread guard**
+  (`MAX_SPREAD_BPS`) refuses to cross a pathologically wide book rather than
+  taking a terrible fill. See `core/execution/marketable.py`.
 - **Risk rails:** per-order and total-notional spend caps, plus a one-command
   kill switch that flattens the perp (reduce-only) and unwinds the spot hedge.
-- **Accounting:** every enter / flatten / funding event is appended to a local
-  `events.jsonl` from day one.
+  Order submission is idempotent under retry (per-order client id + bounded
+  backoff) so a network blip never double-fills.
+- **Monitor loop:** `deltafarm monitor` polls funding + delta and exits the pair
+  gracefully when the funding edge disappears; it survives transient API errors
+  without crashing.
+- **Accounting:** every enter / exit / flatten / funding / monitor event is
+  appended to a local `events.jsonl`. `deltafarm pnl` reports
+  funding − fees − routed builder fee.
 
 ## Non-custodial guarantee
 
@@ -102,10 +114,31 @@ copy .env.example .env        # then fill it in (see comments in the file)
 deltafarm approve-builder     # once, with HL_MAIN_KEY set (main wallet)
 deltafarm run                 # enters the basis pair (if the edge clears cost)
 deltafarm status              # show perp + spot positions (delta should be ~0)
+deltafarm monitor             # poll funding/delta; auto-exit when the edge is gone
+deltafarm pnl                 # funding / fees / routed builder fee / net
 deltafarm flatten             # close both legs, return to flat
 ```
 
 Start on `NETWORK=testnet` with faucet funds before risking real capital.
+
+### Paper / dry-run mode — places nothing
+
+Add `--paper` to any trading command to run the **exact same strategy on live
+market data while placing nothing on-chain**. Orders are simulated against the
+real book; positions are tracked in memory only. This is the safe way to evaluate
+deltafarm before funding anything:
+
+```bash
+deltafarm run --paper         # simulate both legs off the live book
+deltafarm monitor --paper --iters 10   # 10 polls against live data, no orders
+```
+
+### Why an entry can refuse
+
+If `deltafarm run` reports a wide-spread refusal, the order book for one leg is
+wider than `MAX_SPREAD_BPS` (default 50 bps). That's the bot protecting you from a
+bad fill — crossing an 8%-wide book to "get filled" is how you lose the edge. Wait
+for a tighter book, or raise the cap deliberately if you understand the cost.
 
 ## Registration / capital note
 
@@ -130,7 +163,8 @@ denying points. Farm responsibly and read each program's terms.
 
 The rails core (`deltafarm/core`) is unit-tested with a fake adapter; the
 Hyperliquid SDK calls are mocked. Live network behavior is validated manually in
-the Week-1 rails-proof milestone.
+the rails-proof milestones, and **paper mode** (`--paper`) exercises the full
+strategy against live data without placing orders.
 
 ## License
 
