@@ -1,0 +1,41 @@
+from deltafarm.core.exchanges.base import ExchangeAdapter, OrderResult, Position
+
+
+class FakeAdapter(ExchangeAdapter):
+    def __init__(self, mid_px=2000.0, funding_hourly=0.00005,
+                 builder=None, fail_perp=False):
+        self._mid = mid_px
+        self._funding = funding_hourly
+        self._builder = builder or {"b": "0xbuilder", "f": 20}
+        self._fail_perp = fail_perp
+        self.perp_orders: list[dict] = []
+        self.spot_orders: list[dict] = []
+        self.last_perp_builder = None
+        self._positions: list[Position] = []
+        self._spot: dict[str, float] = {}
+
+    def mid(self, coin): return self._mid
+    def funding(self, coin): return self._funding
+    def perp_positions(self): return list(self._positions)
+    def spot_balance(self, coin): return self._spot.get(coin, 0.0)
+
+    def place_perp_order(self, coin, is_buy, sz, limit_px, reduce_only=False):
+        self.last_perp_builder = self._builder
+        self.perp_orders.append(
+            dict(coin=coin, is_buy=is_buy, sz=sz, reduce_only=reduce_only,
+                 builder=self._builder))
+        if self._fail_perp:
+            return OrderResult(ok=False, filled=False, avg_px=None, sz=0,
+                               oid=None, raw={"error": "rejected"})
+        szi = sz if is_buy else -sz
+        self._positions = [Position(coin=coin, szi=szi, entry_px=limit_px)]
+        return OrderResult(ok=True, filled=True, avg_px=limit_px, sz=sz,
+                           oid=1, raw={})
+
+    def place_spot_order(self, coin, is_buy, sz, limit_px):
+        self.spot_orders.append(dict(coin=coin, is_buy=is_buy, sz=sz))
+        self._spot[coin] = self._spot.get(coin, 0.0) + (sz if is_buy else -sz)
+        return OrderResult(ok=True, filled=True, avg_px=limit_px, sz=sz,
+                           oid=2, raw={})
+
+    def cancel(self, coin, oid): return {"status": "ok"}
