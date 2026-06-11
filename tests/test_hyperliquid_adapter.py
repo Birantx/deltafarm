@@ -48,3 +48,24 @@ def test_spot_order_has_no_builder():
     a.place_spot_order("ETH/USDC", is_buy=True, sz=0.03, limit_px=2010.0)
     _, kwargs = exch.order.call_args
     assert kwargs.get("builder") is None
+
+
+def test_perp_order_carries_a_cloid():
+    a, info, exch = make_adapter()
+    a.place_perp_order("ETH", is_buy=False, sz=0.03, limit_px=1990.0)
+    _, kwargs = exch.order.call_args
+    assert kwargs.get("cloid") is not None
+
+
+def test_perp_order_retries_transient_with_same_cloid():
+    a, info, exch = make_adapter()
+    seen = []
+    def flaky(*args, **kwargs):
+        seen.append(kwargs.get("cloid"))
+        if len(seen) < 2:
+            raise ConnectionError("blip")
+        return _ok_order()
+    exch.order.side_effect = flaky
+    r = a.place_perp_order("ETH", is_buy=False, sz=0.03, limit_px=1990.0)
+    assert r.filled
+    assert len(seen) == 2 and seen[0] == seen[1]   # same cloid across the resend

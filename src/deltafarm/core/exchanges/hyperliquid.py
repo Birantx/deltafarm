@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ..execution.builder import build_builder_param
+from ..execution.resilient import submit_with_retry, new_cloid
 from .base import ExchangeAdapter, OrderResult, Position, BookQuote
 from .pricing import round_price, round_size
 
@@ -101,16 +102,20 @@ class HyperliquidAdapter(ExchangeAdapter):
         szdec = self._perp_sz_decimals(coin)
         sz = round_size(sz, szdec)
         limit_px = round_price(limit_px, szdec, is_spot=False)
-        raw = self._exch.order(
+        cloid = new_cloid()
+        raw = submit_with_retry(lambda: self._exch.order(
             coin, is_buy, sz, limit_px, IOC,
-            reduce_only=reduce_only, builder=self._builder)  # INVARIANT
+            reduce_only=reduce_only, cloid=cloid,
+            builder=self._builder))  # INVARIANT: builder on every perp order
         return _parse_order_result(raw)
 
     def place_spot_order(self, coin, is_buy, sz, limit_px):
         szdec = self._spot_sz_decimals(coin)
         sz = round_size(sz, szdec)
         limit_px = round_price(limit_px, szdec, is_spot=True)
-        raw = self._exch.order(coin, is_buy, sz, limit_px, IOC, builder=None)
+        cloid = new_cloid()
+        raw = submit_with_retry(lambda: self._exch.order(
+            coin, is_buy, sz, limit_px, IOC, cloid=cloid, builder=None))
         return _parse_order_result(raw)
 
     def cancel(self, coin, oid):
