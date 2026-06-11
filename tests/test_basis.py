@@ -28,6 +28,24 @@ def test_enter_skipped_when_edge_too_thin():
     assert a.perp_orders == []                           # nothing placed
 
 
+def test_force_bypasses_edge_gate_but_keeps_caps():
+    # flat funding would normally raise EdgeTooThin; force=True places anyway
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=0.0)
+    s = make_strategy(a, expected_hold_hours=1)
+    s.enter(force=True)
+    assert a.spot_orders[-1]["is_buy"] is True          # long spot placed
+    assert a.perp_orders[-1]["is_buy"] is False          # short perp placed
+    assert a.last_perp_builder == {"b": "0xbuilder", "f": 20}
+
+
+def test_force_still_enforces_caps():
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=0.0)
+    s = make_strategy(a, size_usd=999, expected_hold_hours=1)  # over cap
+    with pytest.raises(Exception):  # CapExceeded — force does not bypass caps
+        s.enter(force=True)
+    assert a.perp_orders == []
+
+
 def test_perp_leg_failure_unwinds_spot():
     a = FakeAdapter(mid_px=2000.0, funding_hourly=0.00005, fail_perp=True)
     s = make_strategy(a)

@@ -51,6 +51,9 @@ def main() -> None:
     # without a fully-populated .env.
     p = argparse.ArgumentParser(prog="deltafarm")
     p.add_argument("cmd", choices=["approve-builder", "run", "status", "flatten"])
+    p.add_argument("--force", action="store_true",
+                   help="run: bypass the funding-edge gate (rails proof only; "
+                        "caps + leg unwind still apply)")
     args = p.parse_args()
 
     load_dotenv()
@@ -78,11 +81,12 @@ def main() -> None:
                           cfg.expected_hold_hours, cfg.taker_fee_bps,
                           cfg.builder_fee_tenths_bp, cfg.max_order_usd,
                           cfg.max_notional_usd)
-        s.enter()
+        s.enter(force=args.force)
         append_event(LOG_PATH, {"kind": "enter", "coin": cfg.pair_coin,
                                 "size_usd": cfg.size_usd,
+                                "forced": args.force,
                                 "funding": a.funding(cfg.pair_coin)})
-        print("entered basis pair")
+        print("entered basis pair" + (" (forced)" if args.force else ""))
 
 
 if __name__ == "__main__":

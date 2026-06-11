@@ -36,13 +36,17 @@ class BasisStrategy:
     def _spot_symbol(self) -> str:
         return f"{self.coin}/USDC"
 
-    def enter(self) -> None:
+    def enter(self, force: bool = False) -> None:
+        """Open the basis pair. `force=True` bypasses ONLY the funding-edge
+        gate (for testnet/mainnet rails proofs where funding may be flat) —
+        spend caps and the leg-failure unwind still apply."""
         check_order(self.size_usd, 0.0, self.max_order_usd,
                     self.max_notional_usd)
 
         funding = self.a.funding(self.coin)
-        if not funding_edge_ok(funding, self.hold_hours, self.size_usd,
-                               self.taker_fee_bps, self.builder_fee_tenths_bp):
+        if not force and not funding_edge_ok(
+                funding, self.hold_hours, self.size_usd,
+                self.taker_fee_bps, self.builder_fee_tenths_bp):
             raise EdgeTooThin(
                 f"{self.coin} funding {funding} over {self.hold_hours}h "
                 f"does not clear round-trip cost")
