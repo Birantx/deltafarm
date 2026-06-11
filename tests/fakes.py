@@ -33,8 +33,8 @@ class FakeAdapter(ExchangeAdapter):
     def place_perp_order(self, coin, is_buy, sz, limit_px, reduce_only=False):
         self.last_perp_builder = self._builder
         self.perp_orders.append(
-            dict(coin=coin, is_buy=is_buy, sz=sz, reduce_only=reduce_only,
-                 builder=self._builder))
+            dict(coin=coin, is_buy=is_buy, sz=sz, limit_px=limit_px,
+                 reduce_only=reduce_only, builder=self._builder))
         if self._fail_perp:
             return OrderResult(ok=False, filled=False, avg_px=None, sz=0,
                                oid=None, raw={"error": "rejected"})
@@ -44,7 +44,8 @@ class FakeAdapter(ExchangeAdapter):
                            oid=1, raw={})
 
     def place_spot_order(self, coin, is_buy, sz, limit_px):
-        self.spot_orders.append(dict(coin=coin, is_buy=is_buy, sz=sz))
+        self.spot_orders.append(dict(coin=coin, is_buy=is_buy, sz=sz,
+                                     limit_px=limit_px))
         self._spot[coin] = self._spot.get(coin, 0.0) + (sz if is_buy else -sz)
         return OrderResult(ok=True, filled=True, avg_px=limit_px, sz=sz,
                            oid=2, raw={})

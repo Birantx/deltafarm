@@ -1,5 +1,7 @@
 import pytest
 from tests.fakes import FakeAdapter
+from deltafarm.core.exchanges.base import BookQuote
+from deltafarm.core.execution.marketable import SpreadTooWide
 from deltafarm.strategies.basis import BasisStrategy, EdgeTooThin, LegFailure
 
 
@@ -54,3 +56,25 @@ def test_perp_leg_failure_unwinds_spot():
     # spot was bought then sold back (no naked delta)
     assert a.spot_orders[0]["is_buy"] is True
     assert a.spot_orders[-1]["is_buy"] is False
+
+
+def test_enter_buys_above_ask_and_sells_below_bid():
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=0.00005, spread_bps=10)
+    s = make_strategy(a, slippage_bps=5)
+    s.enter()
+    # spot buy limit must be >= best ask (it crosses to fill)
+    spot_ask = a.spot_book("ETH/USDC").ask
+    assert a.spot_orders[-1]["limit_px"] >= spot_ask
+    # perp sell limit must be <= best bid
+    perp_bid = a.book("ETH").bid
+    assert a.perp_orders[-1]["limit_px"] <= perp_bid
+
+
+def test_enter_refuses_when_spot_book_too_wide():
+    # 8% spot spread, tight perp — entry must refuse rather than cross 8%
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=0.00005, spread_bps=10)
+    a.spot_book = lambda pair: BookQuote(bid=1840.0, ask=2000.0)
+    s = make_strategy(a, max_spread_bps=50)
+    with pytest.raises(SpreadTooWide):
+        s.enter()
+    assert a.perp_orders == []   # nothing placed when a leg's book is unusable
