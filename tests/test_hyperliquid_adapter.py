@@ -1,0 +1,42 @@
+from unittest.mock import MagicMock
+from deltafarm.core.exchanges.hyperliquid import HyperliquidAdapter
+
+
+def _ok_order():
+    return {"status": "ok",
+            "response": {"data": {"statuses": [
+                {"filled": {"totalSz": "0.03", "avgPx": "2000.0", "oid": 1}}]}}}
+
+
+def make_adapter():
+    info = MagicMock()
+    exch = MagicMock()
+    exch.order.return_value = _ok_order()
+    a = HyperliquidAdapter(
+        info=info, exchange=exch, account_address="0xacct",
+        builder_address="0xbuilder", builder_fee_tenths_bp=20)
+    return a, info, exch
+
+
+def test_perp_order_always_attaches_builder():
+    a, info, exch = make_adapter()
+    a.place_perp_order("ETH", is_buy=False, sz=0.03, limit_px=1990.0)
+    _, kwargs = exch.order.call_args
+    assert kwargs["builder"] == {"b": "0xbuilder", "f": 20}
+    assert kwargs["reduce_only"] is False
+
+
+def test_funding_parsed_from_asset_ctxs():
+    a, info, exch = make_adapter()
+    info.meta_and_asset_ctxs.return_value = [
+        {"universe": [{"name": "BTC"}, {"name": "ETH"}]},
+        [{"funding": "0.0000125"}, {"funding": "0.00005"}],
+    ]
+    assert a.funding("ETH") == 0.00005
+
+
+def test_spot_order_has_no_builder():
+    a, info, exch = make_adapter()
+    a.place_spot_order("ETH/USDC", is_buy=True, sz=0.03, limit_px=2010.0)
+    _, kwargs = exch.order.call_args
+    assert kwargs.get("builder") is None
