@@ -40,3 +40,18 @@ def test_unknown_network_raises():
     bad = {**BASE, "NETWORK": "devnet"}
     with pytest.raises(ConfigError, match="NETWORK"):
         Config.from_env(bad)
+
+
+def test_new_fields_have_defaults():
+    cfg = Config.from_env(BASE)
+    assert cfg.max_spread_bps == 50.0
+    assert cfg.slippage_bps == 5.0
+    assert cfg.poll_interval_secs == 60.0
+
+
+def test_new_fields_override_from_env():
+    cfg = Config.from_env({**BASE, "MAX_SPREAD_BPS": "30",
+                           "SLIPPAGE_BPS": "8", "POLL_INTERVAL_SECS": "15"})
+    assert cfg.max_spread_bps == 30.0
+    assert cfg.slippage_bps == 8.0
+    assert cfg.poll_interval_secs == 15.0

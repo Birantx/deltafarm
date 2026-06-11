@@ -22,6 +22,9 @@ class Config:
     taker_fee_bps: float
     network: str
     main_key: str | None = None
+    max_spread_bps: float = 50.0      # refuse entry if book spread wider (bad-fill guard)
+    slippage_bps: float = 5.0         # marketable buffer BEYOND the far touch
+    poll_interval_secs: float = 60.0  # monitor loop cadence
 
     @staticmethod
     def from_env(env: dict[str, str]) -> "Config":
@@ -53,4 +56,7 @@ class Config:
             taker_fee_bps=float(req("TAKER_FEE_BPS")),
             network=network,
             main_key=env.get("HL_MAIN_KEY") or None,
+            max_spread_bps=float(env.get("MAX_SPREAD_BPS", "50")),
+            slippage_bps=float(env.get("SLIPPAGE_BPS", "5")),
+            poll_interval_secs=float(env.get("POLL_INTERVAL_SECS", "60")),
         )
