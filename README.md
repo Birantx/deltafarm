@@ -61,6 +61,17 @@ deltafarm approve-builder
 
 Then **unset `HL_MAIN_KEY`** so normal runs can never touch your main wallet.
 
+### No account changes needed for you (the trader)
+
+You can run deltafarm from **any** Hyperliquid account mode — Unified Account (the
+default), Portfolio Margin, or Standard. Your order pays the builder fee regardless;
+**you don't have to change your account settings.**
+
+The one account that *does* need Standard mode is the **builder's** fee-receiving
+wallet — that's a one-time setup on the operator's side, not yours. (Hyperliquid
+requires builder-code addresses to be in Standard mode to accrue fees; trader
+accounts have no such requirement.)
+
 ## Quick start
 
 ```bash
