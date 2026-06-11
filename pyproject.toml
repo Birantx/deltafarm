@@ -1,0 +1,27 @@
+[project]
+name = "deltafarm"
+version = "0.0.1"
+description = "Non-custodial delta-neutral funding/points farming bot for Hyperliquid"
+requires-python = ">=3.11"
+dependencies = [
+    "hyperliquid-python-sdk>=0.9.0",
+    "eth-account>=0.10.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov>=5.0"]
+
+[project.scripts]
+deltafarm = "deltafarm.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+addopts = "--cov=deltafarm --cov-report=term-missing"
