@@ -25,3 +25,17 @@ def test_flatten_reports_unfilled_close():
     results = flatten(a, spot_coin="ETH")
     assert len(results) == 1
     assert results[0].filled is False        # caller can detect "still exposed"
+
+
+def test_flatten_crosses_the_book():
+    a = FakeAdapter(mid_px=2000.0, spread_bps=10)
+    a._positions = [Position("ETH", szi=-0.03, entry_px=2000.0)]
+    a._spot = {"ETH": 0.03}
+    flatten(a, spot_coin="ETH")
+    # closing a short perp = a reduce_only BUY that lifts the ask
+    perp_ask = a.book("ETH").ask
+    assert a.perp_orders[-1]["is_buy"] is True
+    assert a.perp_orders[-1]["limit_px"] >= perp_ask
+    # spot long sold below the bid
+    spot_bid = a.spot_book("ETH/USDC").bid
+    assert a.spot_orders[-1]["limit_px"] <= spot_bid
