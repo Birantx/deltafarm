@@ -1,15 +1,18 @@
 from deltafarm.core.exchanges.base import ExchangeAdapter, OrderResult, Position, BookQuote
+from deltafarm.core.exchanges.hedge import HedgeAdapter
 
 
 class FakeAdapter(ExchangeAdapter):
     def __init__(self, mid_px=2000.0, funding_hourly=0.00005,
-                 builder=None, fail_perp=False, spot_mid_px=None, spread_bps=4.0):
+                 builder=None, fail_perp=False, spot_mid_px=None, spread_bps=4.0,
+                 fail_reduce_only=False):
         self._mid = mid_px
         self._spot_mid = spot_mid_px if spot_mid_px is not None else mid_px
         self._spread = spread_bps / 1e4
         self._funding = funding_hourly
         self._builder = builder or {"b": "0xbuilder", "f": 20}
         self._fail_perp = fail_perp
+        self._fail_reduce_only = fail_reduce_only
         self.perp_orders: list[dict] = []
         self.spot_orders: list[dict] = []
         self.last_perp_builder = None
@@ -35,7 +38,7 @@ class FakeAdapter(ExchangeAdapter):
         self.perp_orders.append(
             dict(coin=coin, is_buy=is_buy, sz=sz, limit_px=limit_px,
                  reduce_only=reduce_only, builder=self._builder))
-        if self._fail_perp:
+        if self._fail_perp or (reduce_only and self._fail_reduce_only):
             return OrderResult(ok=False, filled=False, avg_px=None, sz=0,
                                oid=None, raw={"error": "rejected"})
         szi = sz if is_buy else -sz
@@ -47,6 +50,43 @@ class FakeAdapter(ExchangeAdapter):
         self.spot_orders.append(dict(coin=coin, is_buy=is_buy, sz=sz,
                                      limit_px=limit_px))
         self._spot[coin] = self._spot.get(coin, 0.0) + (sz if is_buy else -sz)
+        return OrderResult(ok=True, filled=True, avg_px=limit_px, sz=sz,
+                           oid=2, raw={})
+
+    def cancel(self, coin, oid): return {"status": "ok"}
+
+
+class FakeHedgeAdapter(HedgeAdapter):
+    """Perp-only hedge venue fake. Records orders WITHOUT a builder (the
+    interface has no builder param — a test can assert that)."""
+
+    def __init__(self, mid_px=2000.0, funding_hourly=0.00002, fail=False,
+                 spread_bps=4.0, fail_reduce_only=False):
+        self._mid = mid_px
+        self._spread = spread_bps / 1e4
+        self._funding = funding_hourly
+        self._fail = fail
+        self._fail_reduce_only = fail_reduce_only
+        self.perp_orders: list[dict] = []
+        self._positions: list[Position] = []
+
+    def mid(self, coin): return self._mid
+    def funding(self, coin): return self._funding
+
+    def book(self, coin):
+        h = self._mid * self._spread / 2
+        return BookQuote(bid=self._mid - h, ask=self._mid + h)
+
+    def perp_positions(self): return list(self._positions)
+
+    def place_perp_order(self, coin, is_buy, sz, limit_px, reduce_only=False):
+        self.perp_orders.append(dict(coin=coin, is_buy=is_buy, sz=sz,
+                                     limit_px=limit_px, reduce_only=reduce_only))
+        if self._fail or (reduce_only and self._fail_reduce_only):
+            return OrderResult(ok=False, filled=False, avg_px=None, sz=0,
+                               oid=None, raw={"error": "rejected"})
+        szi = sz if is_buy else -sz
+        self._positions = [Position(coin=coin, szi=szi, entry_px=limit_px)]
         return OrderResult(ok=True, filled=True, avg_px=limit_px, sz=sz,
                            oid=2, raw={})
 

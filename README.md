@@ -5,11 +5,47 @@ A **non-custodial, deterministic** delta-neutral funding/points farming bot for
 pair so your net price exposure stays ~flat while the short perp leg collects
 funding (and accrues points/volume on your own account).
 
-> **Status: Week-2 hardened single-venue loop.** Single-venue (Hyperliquid only):
-> long HL spot, short HL perp. Marketable orders now price off the live order book,
-> there's a paper/dry-run mode, a monitor loop, and funding/PnL accounting.
-> Cross-venue hedging and a dashboard are later milestones. This is working, tested
+> **Status: Week-3 cross-venue rails built + paper-tested.** The single-venue
+> (Hyperliquid: long spot / short perp) loop is hardened; Week 3 adds a **second
+> venue** so the bot can run a *cross-venue* delta-neutral funding/points farm —
+> an HL perp leg that carries the builder code, hedged by an opposite perp leg on
+> Lighter. The cross-venue stack (hedge adapter, paper rig, strategy, monitor) is
+> built and unit/paper-tested offline; the live cross-venue walk against Lighter's
+> real book is the next milestone. A dashboard is later. This is working, tested
 > software — not investment advice and not a yield guarantee.
+
+## Cross-venue hedge (Week 3)
+
+The cross-venue strategy holds **opposite perp legs on two venues** so net price
+delta ≈ 0 while the pair harvests the funding **spread** (short the
+higher-funding venue, long the other) and farms points/volume on both.
+
+- **The HL leg always carries the builder code; the hedge leg carries none.**
+  Only Hyperliquid is monetized — Lighter is purely the neutralizer. The hedge
+  adapter's `place_perp_order` has no builder parameter at all.
+- **Venue = Lighter**, chosen by three explicit criteria (not vibes): SDK
+  maturity (Lighter ships an official, maintained Python SDK with signing
+  solved), points payout, and signing-stack overlap. Pacifica was rejected
+  because Solana introduces a whole second key/signing paradigm. The decision
+  and evidence are written out in
+  `docs/superpowers/plans/2026-06-11-deltafarm-week3.md`.
+- **Never holds naked delta:** if the second leg fails, the first is unwound
+  with a fresh quote and the unwind is confirmed (or it shouts STILL EXPOSED).
+- **Points-program safety:** order size is jittered within a bounded fraction
+  (`SIZE_JITTER_FRAC`) so the legs don't pattern-match wash trading.
+
+```bash
+# Configure the hedge venue (see .env.example: HEDGE_VENUE=lighter + LIGHTER_*).
+deltafarm run --cross --paper      # simulate both legs off live books, place NOTHING
+deltafarm status --cross           # HL + hedge perp positions (net delta ~0)
+deltafarm monitor --cross --iters 10
+deltafarm flatten --cross          # close both legs
+```
+
+> The live Lighter client (`build_lighter_client`) is finalized + validated
+> during the cross-venue walk — the same way the HL adapter was validated in the
+> Week-1/2 live milestones. Until then the cross commands run fully in tests and
+> paper logic; `--cross` against the live venue directs you to that walk step.
 
 ## What it does
 

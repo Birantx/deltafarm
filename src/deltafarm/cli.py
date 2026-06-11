@@ -20,6 +20,7 @@ def approve_builder(exchange, builder_address: str,
 
 import argparse
 import os
+import random
 import sys
 import time
 import eth_account
@@ -32,10 +33,14 @@ from .config import Config
 from .core.exchanges.base import BookUnavailable
 from .core.exchanges.hyperliquid import HyperliquidAdapter
 from .core.exchanges.paper import PaperAdapter
+from .core.exchanges.lighter import LighterAdapter
+from .core.exchanges.paper_hedge import PaperHedgeAdapter
 from .core.execution.marketable import SpreadTooWide
 from .core.risk.killswitch import flatten
 from .strategies.basis import BasisStrategy, EdgeTooThin, LegFailure
+from .strategies.crossvenue import CrossVenueStrategy
 from .strategies.monitor import run_monitor
+from .strategies.crossmonitor import run_cross_monitor
 from .accounting.log import append_event
 from .accounting.funding import realized_funding_usd
 from .accounting.pnl import compute_pnl, builder_fee_usd
@@ -66,6 +71,115 @@ def _strategy(adapter, cfg: Config) -> BasisStrategy:
                          cfg.max_spread_bps)
 
 
+def build_lighter_client(cfg: Config):
+    """Construct the live Lighter read+sign facade from the real SDK
+    (`pip install lighter-sdk`, elliottech/lighter-python). Imported lazily so
+    the rest of the CLI and the whole test suite run with no SDK installed.
+
+    The SDK is ASYNC; this wraps each call in asyncio.run to satisfy the sync
+    `LighterAdapter` client contract. The response-field extractions tagged
+    `LIVE-VALIDATE` are confirmed on the first cross-venue walk against the live
+    book — the same way the HL adapter's mappings were validated in Wk1/Wk2.
+    Until that walk runs, treat fills as unconfirmed.
+    """
+    raise SystemExit(
+        "Lighter live client is the cross-venue-walk step (next user-gated "
+        "milestone). See docs/superpowers/plans/2026-06-11-deltafarm-week3.md: "
+        "install lighter-sdk and finalize build_lighter_client's response "
+        "mappings against the live book, then re-run with --cross. Today's "
+        "deliverable is the tested adapter + paper rig (pytest) and the HL "
+        "mainnet rails milestone (Fri 2026-06-13).")
+
+
+def _hedge_adapter(cfg: Config, paper: bool = False):
+    if cfg.hedge_venue != "lighter":
+        raise SystemExit(
+            f"unsupported HEDGE_VENUE={cfg.hedge_venue!r}; only 'lighter' is "
+            f"wired (Wk3 venue decision). Set HEDGE_VENUE=lighter.")
+    client = build_lighter_client(cfg)
+    live = LighterAdapter(client, cfg.lighter_size_decimals,
+                          cfg.lighter_price_decimals)
+    return PaperHedgeAdapter(live) if paper else live
+
+
+def _cross_strategy(hl_adapter, hedge_adapter, cfg: Config) -> CrossVenueStrategy:
+    """Pure factory (no I/O) — unit-tested with fakes."""
+    return CrossVenueStrategy(
+        hl_adapter, hedge_adapter, cfg.pair_coin, cfg.size_usd,
+        cfg.expected_hold_hours, cfg.taker_fee_bps, cfg.hedge_taker_bps,
+        cfg.builder_fee_tenths_bp, cfg.max_order_usd, cfg.max_notional_usd,
+        cfg.slippage_bps, cfg.max_spread_bps, cfg.size_jitter_frac,
+        random.Random())
+
+
+def _run_cross(cfg: Config, args) -> None:
+    """Cross-venue command routing (status/run/flatten/monitor). The HL leg
+    carries the builder code; the hedge leg neutralizes. `--paper` simulates
+    both legs against live data and places nothing."""
+    hl = _adapter(cfg, paper=args.paper)
+    hedge = _hedge_adapter(cfg, paper=args.paper)
+    tag = "[paper] " if args.paper else ""
+
+    if args.cmd == "status":
+        print("HL perp:", hl.perp_positions())
+        print("hedge perp:", hedge.perp_positions())
+        return
+
+    s = _cross_strategy(hl, hedge, cfg)
+
+    if args.cmd == "run":
+        try:
+            s.enter(force=args.force)
+        except (EdgeTooThin, SpreadTooWide, BookUnavailable, LegFailure) as e:
+            append_event(LOG_PATH, {"kind": "cross_enter_refused",
+                                    "coin": cfg.pair_coin, "paper": args.paper,
+                                    "reason": str(e)})
+            print(tag + f"cross entry refused: {type(e).__name__}: {e}")
+            return
+        append_event(LOG_PATH, {"kind": "cross_enter", "coin": cfg.pair_coin,
+                                "size_usd": cfg.size_usd, "paper": args.paper,
+                                "forced": args.force})
+        print(tag + "entered cross-venue pair"
+              + (" (forced)" if args.force else ""))
+    elif args.cmd == "flatten":
+        try:
+            results = s.exit()
+        except BookUnavailable as e:
+            # A halted/one-sided book on either venue means we cannot price a
+            # close leg. Say so honestly — do NOT pretend we're flat. (Mirrors
+            # the single-venue flatten guard.)
+            append_event(LOG_PATH, {"kind": "cross_flatten_error",
+                                    "error": str(e)})
+            print(f"CANNOT FLATTEN — {e}. STILL EXPOSED; retry when both books "
+                  f"have two sides (check 'status --cross').")
+            return
+        unfilled = [r for r in results if not r.filled]
+        append_event(LOG_PATH, {"kind": "cross_flatten", "coin": cfg.pair_coin,
+                                "orders": len(results), "unfilled": len(unfilled)})
+        if not results:
+            print("already flat — no positions to close")
+        elif unfilled:
+            print(f"WARNING: {len(unfilled)}/{len(results)} close order(s) did "
+                  f"NOT fill — STILL EXPOSED. Re-run 'flatten --cross'.")
+        else:
+            print(f"flattened — {len(results)} close order(s) filled")
+    elif args.cmd == "monitor":
+        delta_tol = 0.02 * cfg.size_usd
+
+        def _on_event(e):
+            append_event(LOG_PATH, e)
+            if e.get("kind") in ("exit_warn", "exit_error"):
+                print(f"WARNING [{e['kind']}]: {e.get('msg') or e.get('error')}")
+
+        action = run_cross_monitor(
+            s, hl, hedge, coin=cfg.pair_coin, delta_tolerance_usd=delta_tol,
+            poll_interval_secs=cfg.poll_interval_secs, on_event=_on_event,
+            sleep=time.sleep, max_iters=args.iters)
+        print(f"cross monitor stopped: {action.value}")
+    else:
+        raise SystemExit(f"--cross does not support '{args.cmd}'")
+
+
 def main() -> None:
     # Windows consoles default to cp1252 and mojibake unicode (em-dashes etc.).
     try:
@@ -82,6 +196,9 @@ def main() -> None:
                         "caps + leg unwind still apply)")
     p.add_argument("--paper", action="store_true",
                    help="dry-run: live data, simulated orders, places NOTHING")
+    p.add_argument("--cross", action="store_true",
+                   help="cross-venue: HL perp (builder) hedged on the hedge "
+                        "venue (Wk3). Requires HEDGE_VENUE configured.")
     p.add_argument("--iters", type=int, default=None,
                    help="monitor: stop after N polls (default: run forever)")
     args = p.parse_args()
@@ -96,6 +213,10 @@ def main() -> None:
         exch = Exchange(main_wallet, _url(cfg.network))
         print(approve_builder(exch, cfg.builder_address,
                               cfg.builder_fee_tenths_bp))
+        return
+
+    if args.cross:
+        _run_cross(cfg, args)
         return
 
     a = _adapter(cfg, paper=args.paper)

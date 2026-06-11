@@ -25,6 +25,16 @@ class Config:
     max_spread_bps: float = 50.0      # refuse entry if book spread wider (bad-fill guard)
     slippage_bps: float = 5.0         # marketable buffer BEYOND the far touch
     poll_interval_secs: float = 60.0  # monitor loop cadence
+    # --- Cross-venue (Wk3) — all optional; absent ⇒ single-venue unchanged. ---
+    hedge_venue: str | None = None       # e.g. "lighter"
+    hedge_taker_bps: float = 2.0         # hedge-venue taker fee per side (no builder)
+    size_jitter_frac: float = 0.0        # ± fraction for points-safety size jitter
+    lighter_url: str | None = None
+    lighter_account_index: int | None = None
+    lighter_api_key: str | None = None   # hedge signing key — gitignored, never logged
+    lighter_market_index: int | None = None
+    lighter_size_decimals: int = 6
+    lighter_price_decimals: int = 6
 
     @staticmethod
     def from_env(env: dict[str, str]) -> "Config":
@@ -43,6 +53,11 @@ class Config:
         if network not in ("testnet", "mainnet"):
             raise ConfigError(f"NETWORK must be testnet|mainnet, got {network}")
 
+        size_jitter_frac = float(env.get("SIZE_JITTER_FRAC", "0"))
+        if not 0.0 <= size_jitter_frac < 1.0:
+            raise ConfigError(
+                f"SIZE_JITTER_FRAC must be in [0, 1), got {size_jitter_frac}")
+
         return Config(
             agent_key=req("HL_AGENT_KEY"),
             account_address=req("HL_ACCOUNT_ADDRESS").lower(),
@@ -59,4 +74,17 @@ class Config:
             max_spread_bps=float(env.get("MAX_SPREAD_BPS", "50")),
             slippage_bps=float(env.get("SLIPPAGE_BPS", "5")),
             poll_interval_secs=float(env.get("POLL_INTERVAL_SECS", "60")),
+            hedge_venue=(env.get("HEDGE_VENUE") or None),
+            hedge_taker_bps=float(env.get("HEDGE_TAKER_BPS", "2.0")),
+            size_jitter_frac=size_jitter_frac,
+            lighter_url=(env.get("LIGHTER_URL") or None),
+            lighter_account_index=(
+                int(env["LIGHTER_ACCOUNT_INDEX"])
+                if env.get("LIGHTER_ACCOUNT_INDEX") else None),
+            lighter_api_key=(env.get("LIGHTER_API_KEY") or None),
+            lighter_market_index=(
+                int(env["LIGHTER_MARKET_INDEX"])
+                if env.get("LIGHTER_MARKET_INDEX") else None),
+            lighter_size_decimals=int(env.get("LIGHTER_SIZE_DECIMALS", "6")),
+            lighter_price_decimals=int(env.get("LIGHTER_PRICE_DECIMALS", "6")),
         )
