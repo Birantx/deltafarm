@@ -20,6 +20,7 @@ def approve_builder(exchange, builder_address: str,
 
 import argparse
 import os
+import sys
 import time
 import eth_account
 from dotenv import load_dotenv
@@ -28,10 +29,12 @@ from hyperliquid.info import Info
 from hyperliquid.utils import constants
 
 from .config import Config
+from .core.exchanges.base import BookUnavailable
 from .core.exchanges.hyperliquid import HyperliquidAdapter
 from .core.exchanges.paper import PaperAdapter
+from .core.execution.marketable import SpreadTooWide
 from .core.risk.killswitch import flatten
-from .strategies.basis import BasisStrategy
+from .strategies.basis import BasisStrategy, EdgeTooThin, LegFailure
 from .strategies.monitor import run_monitor
 from .accounting.log import append_event
 from .accounting.funding import realized_funding_usd
@@ -64,6 +67,11 @@ def _strategy(adapter, cfg: Config) -> BasisStrategy:
 
 
 def main() -> None:
+    # Windows consoles default to cp1252 and mojibake unicode (em-dashes etc.).
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # pragma: no cover - non-reconfigurable stream
+        pass
     # Parse args BEFORE touching config so `--help` and usage errors work
     # without a fully-populated .env.
     p = argparse.ArgumentParser(prog="deltafarm")
@@ -95,7 +103,15 @@ def main() -> None:
         print("perp:", a.perp_positions())
         print("spot:", cfg.pair_coin, a.spot_balance(cfg.pair_coin))
     elif args.cmd == "flatten":
-        results = flatten(a, spot_coin=cfg.pair_coin)
+        try:
+            results = flatten(a, spot_coin=cfg.pair_coin)
+        except BookUnavailable as e:
+            # e.g. closing a short needs to BUY but the book has no asks — we
+            # cannot price the close. Say so honestly; do NOT pretend we're flat.
+            append_event(LOG_PATH, {"kind": "flatten_error", "error": str(e)})
+            print(f"CANNOT FLATTEN — {e}. STILL EXPOSED; retry when the book "
+                  f"has both sides (check 'status').")
+            return
         unfilled = [r for r in results if not r.filled]
         append_event(LOG_PATH, {"kind": "flatten", "coin": cfg.pair_coin,
                                 "orders": len(results),
@@ -109,7 +125,17 @@ def main() -> None:
             print(f"flattened — {len(results)} close order(s) filled")
     elif args.cmd == "run":
         s = _strategy(a, cfg)
-        s.enter(force=args.force)
+        try:
+            s.enter(force=args.force)
+        except (EdgeTooThin, SpreadTooWide, BookUnavailable, LegFailure) as e:
+            # The risk core refused (thin edge / wide or one-sided book) or a
+            # leg failed and unwound. Report the reason; nothing naked was left
+            # open (LegFailure already unwinds or warns STILL EXPOSED).
+            append_event(LOG_PATH, {"kind": "enter_refused", "coin": cfg.pair_coin,
+                                    "paper": args.paper, "reason": str(e)})
+            print(("[paper] " if args.paper else "")
+                  + f"entry refused: {type(e).__name__}: {e}")
+            return
         append_event(LOG_PATH, {"kind": "enter", "coin": cfg.pair_coin,
                                 "size_usd": cfg.size_usd,
                                 "paper": args.paper, "forced": args.force,
