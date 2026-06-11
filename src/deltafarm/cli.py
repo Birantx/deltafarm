@@ -76,9 +76,18 @@ def main() -> None:
         print("perp:", a.perp_positions())
         print("spot:", cfg.pair_coin, a.spot_balance(cfg.pair_coin))
     elif args.cmd == "flatten":
-        flatten(a, spot_coin=cfg.pair_coin)
-        append_event(LOG_PATH, {"kind": "flatten", "coin": cfg.pair_coin})
-        print("flattened")
+        results = flatten(a, spot_coin=cfg.pair_coin)
+        unfilled = [r for r in results if not r.filled]
+        append_event(LOG_PATH, {"kind": "flatten", "coin": cfg.pair_coin,
+                                "orders": len(results),
+                                "unfilled": len(unfilled)})
+        if not results:
+            print("already flat — no positions to close")
+        elif unfilled:
+            print(f"WARNING: {len(unfilled)}/{len(results)} close order(s) did "
+                  f"NOT fill — STILL EXPOSED. Re-run 'flatten' or check 'status'.")
+        else:
+            print(f"flattened — {len(results)} close order(s) filled")
     elif args.cmd == "run":
         s = BasisStrategy(a, cfg.pair_coin, cfg.size_usd,
                           cfg.expected_hold_hours, cfg.taker_fee_bps,
