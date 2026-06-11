@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ..execution.builder import build_builder_param
 from ..execution.resilient import submit_with_retry, new_cloid
-from .base import ExchangeAdapter, OrderResult, Position, BookQuote
+from .base import ExchangeAdapter, OrderResult, Position, BookQuote, BookUnavailable
 from .pricing import round_price, round_size
 
 GTC = {"limit": {"tif": "Gtc"}}
@@ -65,6 +65,10 @@ class HyperliquidAdapter(ExchangeAdapter):
     def _l2_best(self, name: str) -> BookQuote:
         snap = self._info.l2_snapshot(name)
         bids, asks = snap["levels"][0], snap["levels"][1]
+        if not bids or not asks:
+            # one-sided/empty book (halt, drain, illiquid open). Surface it so
+            # the close path can report "STILL EXPOSED" instead of crashing.
+            raise BookUnavailable(f"one-sided or empty book for {name}")
         return BookQuote(bid=float(bids[0]["px"]), ask=float(asks[0]["px"]))
 
     def book(self, coin: str) -> BookQuote:
@@ -96,10 +100,13 @@ class HyperliquidAdapter(ExchangeAdapter):
         return out
 
     def spot_balance(self, coin: str) -> float:
+        # `total` is the coin balance we own; `hold` is only the slice locked in
+        # resting orders (always 0 after an IOC fill). Using `hold` here would
+        # make every exit/flatten sell nothing and leave naked spot delta.
         state = self._info.spot_user_state(self._acct)
         for b in state.get("balances", []):
             if b["coin"] == coin:
-                return float(b["hold"])
+                return float(b["total"])
         return 0.0
 
     def place_perp_order(self, coin, is_buy, sz, limit_px, reduce_only=False):

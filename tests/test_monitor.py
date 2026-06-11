@@ -26,6 +26,12 @@ def test_monitor_step_holds_when_healthy():
                         delta_tolerance_usd=5.0) is Action.HOLD
 
 
+def test_monitor_step_holds_at_exactly_zero_funding():
+    # zero funding is flat carry, not a loss — must NOT exit (testnet is often 0.0)
+    assert monitor_step(funding_hourly=0.0, delta_usd=0.0,
+                        delta_tolerance_usd=5.0) is Action.HOLD
+
+
 def _strategy(a):
     return BasisStrategy(a, coin="ETH", size_usd=60, expected_hold_hours=48,
                          taker_fee_bps=2.5, builder_fee_tenths_bp=20,
@@ -64,6 +70,37 @@ def test_run_monitor_survives_transient_errors():
                 poll_interval_secs=0, on_event=events.append,
                 sleep=lambda s: None, max_iters=2)
     assert any(e["kind"] == "monitor_error" for e in events)   # logged, didn't crash
+
+
+def test_run_monitor_warns_and_retries_when_exit_partial():
+    # perp close won't fill -> monitor must NOT report clean exit; it surfaces
+    # exposure and keeps looping (never returns EXIT within max_iters).
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=-1e-6, spread_bps=10,
+                    fail_perp=True)
+    a._positions = [Position("ETH", szi=-0.03, entry_px=2000.0)]
+    a._spot = {"ETH": 0.03}
+    s = _strategy(a)
+    events = []
+    action = run_monitor(s, a, coin="ETH", delta_tolerance_usd=5.0,
+                         poll_interval_secs=0, on_event=events.append,
+                         sleep=lambda s: None, max_iters=2)
+    assert action is Action.HOLD            # never reported a clean exit
+    assert any(e["kind"] == "exit_warn" for e in events)
+
+
+def test_run_monitor_survives_exit_raising():
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=-1e-6, spread_bps=10)
+    a._positions = [Position("ETH", szi=-0.03, entry_px=2000.0)]
+    a._spot = {"ETH": 0.03}
+    s = _strategy(a)
+    def boom():
+        raise ConnectionError("drop mid-close")
+    s.exit = boom
+    events = []
+    run_monitor(s, a, coin="ETH", delta_tolerance_usd=5.0,
+                poll_interval_secs=0, on_event=events.append,
+                sleep=lambda s: None, max_iters=2)
+    assert any(e["kind"] == "exit_error" for e in events)   # logged, didn't crash
 
 
 def test_exit_closes_both_legs_crossing_book():

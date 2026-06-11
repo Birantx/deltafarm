@@ -1,5 +1,6 @@
+import pytest
 from unittest.mock import MagicMock
-from deltafarm.core.exchanges.base import BookQuote
+from deltafarm.core.exchanges.base import BookQuote, BookUnavailable
 from deltafarm.core.exchanges.hyperliquid import HyperliquidAdapter
 
 
@@ -31,3 +32,10 @@ def test_spot_book_uses_canonical_name():
     q = a.spot_book("HYPE/USDC")
     assert q.bid == 20.0 and q.ask == 20.1
     info.l2_snapshot.assert_called_once_with("@1035")
+
+
+def test_book_raises_on_empty_side():
+    a, info = _adapter()
+    info.l2_snapshot.return_value = {"levels": [[], []]}   # halted/drained book
+    with pytest.raises(BookUnavailable):
+        a.book("HYPE")

@@ -6,7 +6,17 @@ from typing import Callable, TypeVar
 
 T = TypeVar("T")
 
-TRANSIENT = (ConnectionError, TimeoutError)
+# builtins.ConnectionError covers requests.exceptions.ConnectionError (it
+# subclasses OSError/ConnectionError), but requests.exceptions.Timeout derives
+# from IOError, NOT builtins.TimeoutError — so include the requests types
+# explicitly or a live read/connect timeout would escape the retry loop.
+_TRANSIENT = [ConnectionError, TimeoutError]
+try:  # pragma: no cover - depends on requests being installed (it is, via the SDK)
+    import requests.exceptions as _rexc
+    _TRANSIENT += [_rexc.ConnectionError, _rexc.Timeout]
+except Exception:  # pragma: no cover
+    pass
+TRANSIENT = tuple(_TRANSIENT)
 
 try:  # real SDK type when available; tests don't need it
     from hyperliquid.utils.types import Cloid

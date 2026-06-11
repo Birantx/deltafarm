@@ -26,6 +26,11 @@ class BookQuote:
     ask: float          # best ask price
 
 
+class BookUnavailable(Exception):
+    """Raised when a book has no bid or no ask (halt/drain/illiquid open).
+    A close path must catch this and report exposure, not crash."""
+
+
 class ExchangeAdapter(ABC):
     """Uniform venue interface. Week-1: Hyperliquid only."""
 
@@ -69,3 +74,8 @@ class ExchangeAdapter(ABC):
 
     @abstractmethod
     def cancel(self, coin: str, oid: int) -> dict: ...
+
+    def funding_history(self, start_ms: int) -> list[dict]:
+        """Realized funding records since `start_ms` (epoch ms). Adapters that
+        can't report it (e.g. paper/dry-run) return an empty list."""
+        return []

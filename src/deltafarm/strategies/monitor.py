@@ -18,9 +18,11 @@ def net_delta_usd(perp_szi: float, spot_bal: float, mid: float) -> float:
 
 def monitor_step(funding_hourly: float, delta_usd: float,
                  delta_tolerance_usd: float) -> Action:
-    """One decision: exit if the funding edge is gone, alert on a delta breach,
-    else hold. (Cross-venue rebalance on ALERT is Wk3.)"""
-    if funding_hourly <= 0:
+    """One decision: exit if the short perp would START paying (funding turned
+    NEGATIVE), alert on a delta breach, else hold. Exactly-zero funding is flat
+    carry, not a loss — we hold (testnet funding is frequently 0.0, so a `<= 0`
+    rule would falsely exit on the first poll). (Rebalance on ALERT is Wk3.)"""
+    if funding_hourly < 0:
         return Action.EXIT
     if abs(delta_usd) > delta_tolerance_usd:
         return Action.ALERT
@@ -48,11 +50,24 @@ def run_monitor(strategy, adapter, coin: str, delta_tolerance_usd: float,
             on_event({"kind": "monitor", "funding": funding,
                       "delta_usd": delta, "action": action.value})
             if action is Action.EXIT:
-                results = strategy.exit()
+                # Close path runs under its own guard: a failed close (network
+                # blip, one-sided book, partial fill) must NOT crash the loop —
+                # log it, surface exposure, and retry on the next poll.
+                try:
+                    results = strategy.exit()
+                except Exception as e:   # noqa: BLE001 - keep the daemon alive
+                    on_event({"kind": "exit_error", "error": str(e)})
+                    sleep(poll_interval_secs)
+                    i += 1
+                    continue
                 unfilled = [r for r in results if not r.filled]
                 on_event({"kind": "exit", "orders": len(results),
                           "unfilled": len(unfilled)})
-                return Action.EXIT
+                if not unfilled:
+                    return Action.EXIT
+                # partial close — STILL EXPOSED; loop to retry the close.
+                on_event({"kind": "exit_warn", "unfilled": len(unfilled),
+                          "msg": "close incomplete — STILL EXPOSED, retrying"})
         except (ConnectionError, TimeoutError) as e:
             on_event({"kind": "monitor_error", "error": str(e)})
         sleep(poll_interval_secs)

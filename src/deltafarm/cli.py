@@ -119,20 +119,30 @@ def main() -> None:
     elif args.cmd == "monitor":
         s = _strategy(a, cfg)
         delta_tol = 0.02 * cfg.size_usd   # 2% of notional
+
+        def _on_monitor_event(e):
+            append_event(LOG_PATH, e)
+            # Surface exposure/errors to stdout — a daemon operator must SEE
+            # "still exposed", not have it buried in the log.
+            if e.get("kind") in ("exit_warn", "exit_error"):
+                print(f"WARNING [{e['kind']}]: {e.get('msg') or e.get('error')}")
+
         action = run_monitor(
             s, a, coin=cfg.pair_coin, delta_tolerance_usd=delta_tol,
             poll_interval_secs=cfg.poll_interval_secs,
-            on_event=lambda e: append_event(LOG_PATH, e),
+            on_event=_on_monitor_event,
             sleep=time.sleep, max_iters=args.iters)
         print(f"monitor stopped: {action.value}")
     elif args.cmd == "pnl":
+        # NOTE: rough estimate. Funding is the realized last-24h figure; the fee
+        # lines assume a full enter+exit round trip (sides=2) and apply the PERP
+        # taker rate to both legs (conservative — HL spot fees often differ).
         start_ms = int((time.time() - 24 * 3600) * 1000)
-        funding = realized_funding_usd(a.funding_history(start_ms), cfg.pair_coin) \
-            if hasattr(a, "funding_history") else 0.0
+        funding = realized_funding_usd(a.funding_history(start_ms), cfg.pair_coin)
         bfee = builder_fee_usd(cfg.size_usd, cfg.builder_fee_tenths_bp, sides=2)
         taker = cfg.size_usd * (cfg.taker_fee_bps / 1e4) * 2 * 2  # 2 legs x 2 sides
         p = compute_pnl(funding, taker, bfee)
-        print(f"funding={p.funding_usd:.4f}  fees={p.fees_usd:.4f}  "
+        print(f"funding_24h={p.funding_usd:.4f}  fees={p.fees_usd:.4f}  "
               f"builder_fee_routed={p.builder_fee_usd:.4f}  net={p.net_usd:.4f}")
 
 

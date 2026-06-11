@@ -80,10 +80,18 @@ class BasisStrategy:
         perp = self.a.place_perp_order(self.coin, is_buy=False, sz=sz,
                                        limit_px=perp_px)
         if not perp.filled:
-            # unwind the spot leg — never hold naked delta
-            unwind_px = marketable_limit_px(False, spot_q, self.slippage_bps)
-            self.a.place_spot_order(spot_pair, is_buy=False, sz=sz,
-                                    limit_px=unwind_px)
+            # unwind the spot leg — never hold naked delta. Re-fetch a FRESH
+            # quote (the entry snapshot is stale by now) and confirm the unwind
+            # actually filled; if it didn't, say so loudly — we ARE exposed.
+            fresh_spot_q = self.a.spot_book(spot_pair)
+            unwind_px = marketable_limit_px(False, fresh_spot_q, self.slippage_bps)
+            unwind = self.a.place_spot_order(spot_pair, is_buy=False, sz=sz,
+                                             limit_px=unwind_px)
+            if not unwind.filled:
+                raise LegFailure(
+                    f"perp leg failed AND spot unwind did NOT fill — STILL "
+                    f"EXPOSED (naked long spot {sz}): perp={perp.raw} "
+                    f"unwind={unwind.raw}")
             raise LegFailure(f"perp leg failed, spot unwound: {perp.raw}")
 
     def exit(self) -> list:
