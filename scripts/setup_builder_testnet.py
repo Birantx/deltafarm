@@ -1,7 +1,7 @@
 """One-time TESTNET setup for the dedicated Standard-mode builder wallet.
 
 Topology (production-shaped):
-  - TRADER  = HL_ACCOUNT_ADDRESS (0x4947, unifiedAccount) — places orders.
+  - TRADER  = HL_ACCOUNT_ADDRESS (your trading account, unifiedAccount) — places orders.
   - BUILDER = a fresh, dedicated wallet in STANDARD mode holding >=100 USDC perp
               account value — receives builder fees. (HL requires builder addresses
               to be in standard mode.)

@@ -41,9 +41,15 @@ from .strategies.basis import BasisStrategy, EdgeTooThin, LegFailure
 from .strategies.crossvenue import CrossVenueStrategy
 from .strategies.monitor import run_monitor
 from .strategies.crossmonitor import run_cross_monitor
-from .accounting.log import append_event
+from .accounting.log import append_event, read_events
 from .accounting.funding import realized_funding_usd
 from .accounting.pnl import compute_pnl, builder_fee_usd
+from .accounting.summary import summarize
+from .accounting.dashboard import (
+    legs_single, legs_cross, net_delta_usd, DashboardSnapshot, render_dashboard,
+)
+
+RECENT_EVENTS = 8
 
 LOG_PATH = "events.jsonl"
 
@@ -84,7 +90,7 @@ def build_lighter_client(cfg: Config):
     """
     raise SystemExit(
         "Lighter live client is the cross-venue-walk step (next user-gated "
-        "milestone). See docs/superpowers/plans/2026-06-11-deltafarm-week3.md: "
+        "milestone). See the 'Cross-venue hedge' section of the README: "
         "install lighter-sdk and finalize build_lighter_client's response "
         "mappings against the live book, then re-run with --cross. Today's "
         "deliverable is the tested adapter + paper rig (pytest) and the HL "
@@ -180,6 +186,65 @@ def _run_cross(cfg: Config, args) -> None:
         raise SystemExit(f"--cross does not support '{args.cmd}'")
 
 
+def _since_24h_ms() -> int:
+    return int((time.time() - 24 * 3600) * 1000)
+
+
+def _build_snapshot(cfg: Config, args) -> DashboardSnapshot:
+    """Gather live (or paper) adapter state + the local event log into a
+    render-ready snapshot. All adapter I/O lives here; the renderer is pure."""
+    coin = cfg.pair_coin
+    events = read_events(LOG_PATH)
+    mode = "paper" if args.paper else "live"
+
+    if args.cross:
+        hl = _adapter(cfg, paper=args.paper)
+        hedge = _hedge_adapter(cfg, paper=args.paper)
+        perp_mid, hedge_mid = hl.mid(coin), hedge.mid(coin)
+        legs = legs_cross(hl.perp_positions(), hedge.perp_positions(),
+                          perp_mid, hedge_mid)
+        funding_hl, funding_hedge = hl.funding(coin), hedge.funding(coin)
+        realized = (None if args.paper else
+                    realized_funding_usd(hl.funding_history(_since_24h_ms()), coin))
+        venue_mode = "cross"
+    else:
+        a = _adapter(cfg, paper=args.paper)
+        perp_mid = a.mid(coin)
+        spot_mid = a.spot_mid(f"{coin}/USDC")
+        legs = legs_single(a.perp_positions(), a.spot_balance(coin), coin,
+                           perp_mid, spot_mid)
+        funding_hl, funding_hedge = a.funding(coin), None
+        realized = (None if args.paper else
+                    realized_funding_usd(a.funding_history(_since_24h_ms()), coin))
+        venue_mode = "single"
+
+    summary = summarize(events, cfg.builder_fee_tenths_bp, cfg.size_usd,
+                        realized_funding_usd=realized)
+    return DashboardSnapshot(
+        network=cfg.network, mode=mode, venue_mode=venue_mode, coin=coin,
+        legs=legs, net_delta_usd=net_delta_usd(legs), funding_hl=funding_hl,
+        funding_hedge=funding_hedge, summary=summary,
+        recent=events[-RECENT_EVENTS:], generated_ts=time.time())
+
+
+def _dashboard(cfg: Config, args) -> None:
+    """Terminal-style local view: positions / delta / funding / fee-accrued.
+    One render by default; `--watch` refreshes every poll interval."""
+    if not args.watch:
+        print(render_dashboard(_build_snapshot(cfg, args)))
+        return
+    try:
+        while True:
+            snap = _build_snapshot(cfg, args)
+            print("\x1b[2J\x1b[H", end="")        # clear + home (terminal refresh)
+            print(render_dashboard(snap))
+            print(f"\n  refreshing every {cfg.poll_interval_secs:.0f}s "
+                  f"- Ctrl-C to quit")
+            time.sleep(cfg.poll_interval_secs)
+    except KeyboardInterrupt:
+        print("\ndashboard stopped.")
+
+
 def main() -> None:
     # Windows consoles default to cp1252 and mojibake unicode (em-dashes etc.).
     try:
@@ -190,7 +255,7 @@ def main() -> None:
     # without a fully-populated .env.
     p = argparse.ArgumentParser(prog="deltafarm")
     p.add_argument("cmd", choices=["approve-builder", "run", "status",
-                                   "flatten", "monitor", "pnl"])
+                                   "flatten", "monitor", "pnl", "dashboard"])
     p.add_argument("--force", action="store_true",
                    help="run: bypass the funding-edge gate (rails proof only; "
                         "caps + leg unwind still apply)")
@@ -201,6 +266,8 @@ def main() -> None:
                         "venue (Wk3). Requires HEDGE_VENUE configured.")
     p.add_argument("--iters", type=int, default=None,
                    help="monitor: stop after N polls (default: run forever)")
+    p.add_argument("--watch", action="store_true",
+                   help="dashboard: refresh in place every poll interval")
     args = p.parse_args()
 
     load_dotenv()
@@ -213,6 +280,10 @@ def main() -> None:
         exch = Exchange(main_wallet, _url(cfg.network))
         print(approve_builder(exch, cfg.builder_address,
                               cfg.builder_fee_tenths_bp))
+        return
+
+    if args.cmd == "dashboard":
+        _dashboard(cfg, args)
         return
 
     if args.cross:

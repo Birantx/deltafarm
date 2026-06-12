@@ -5,14 +5,14 @@ A **non-custodial, deterministic** delta-neutral funding/points farming bot for
 pair so your net price exposure stays ~flat while the short perp leg collects
 funding (and accrues points/volume on your own account).
 
-> **Status: Week-3 cross-venue rails built + paper-tested.** The single-venue
-> (Hyperliquid: long spot / short perp) loop is hardened; Week 3 adds a **second
-> venue** so the bot can run a *cross-venue* delta-neutral funding/points farm —
-> an HL perp leg that carries the builder code, hedged by an opposite perp leg on
-> Lighter. The cross-venue stack (hedge adapter, paper rig, strategy, monitor) is
-> built and unit/paper-tested offline; the live cross-venue walk against Lighter's
-> real book is the next milestone. A dashboard is later. This is working, tested
-> software — not investment advice and not a yield guarantee.
+> **Status: Week-4 — dashboard + accounting + docs shipped.** The single-venue
+> (Hyperliquid: long spot / short perp) loop is hardened; the cross-venue stack
+> (hedge adapter, paper rig, strategy, monitor) is built and unit/paper-tested
+> offline; and a terminal **dashboard** now renders positions, net delta, funding,
+> and builder-fee accrued from live (or paper) state plus the local event log. The
+> two remaining live milestones are the HL mainnet rails proof and the cross-venue
+> walk against Lighter's real book. This is working, tested software (149 tests) —
+> not investment advice and not a yield guarantee.
 
 ## Cross-venue hedge (Week 3)
 
@@ -26,9 +26,7 @@ higher-funding venue, long the other) and farms points/volume on both.
 - **Venue = Lighter**, chosen by three explicit criteria (not vibes): SDK
   maturity (Lighter ships an official, maintained Python SDK with signing
   solved), points payout, and signing-stack overlap. Pacifica was rejected
-  because Solana introduces a whole second key/signing paradigm. The decision
-  and evidence are written out in
-  `docs/superpowers/plans/2026-06-11-deltafarm-week3.md`.
+  because Solana introduces a whole second key/signing paradigm.
 - **Never holds naked delta:** if the second leg fails, the first is unwound
   with a fresh quote and the unwind is confirmed (or it shouts STILL EXPOSED).
 - **Points-program safety:** order size is jittered within a bounded fraction
@@ -46,6 +44,49 @@ deltafarm flatten --cross          # close both legs
 > during the cross-venue walk — the same way the HL adapter was validated in the
 > Week-1/2 live milestones. Until then the cross commands run fully in tests and
 > paper logic; `--cross` against the live venue directs you to that walk step.
+
+## Dashboard
+
+`deltafarm dashboard` renders a single terminal page — positions, net delta,
+funding, builder-fee accrued, and recent activity — from live (or `--paper`)
+state plus the local `events.jsonl`. No web server, no framework; it's the same
+deterministic data the bot trades on.
+
+```bash
+deltafarm dashboard                 # one render of current state
+deltafarm dashboard --paper         # paper positions + live market reads
+deltafarm dashboard --watch         # refresh in place every POLL_INTERVAL_SECS
+deltafarm dashboard --cross         # cross-venue view (HL + hedge legs)
+```
+
+```text
++---------------------------------------------------------------+
+| deltafarm - live dashboard                    testnet | paper |
++---------------------------------------------------------------+
+| POSITIONS (HYPE)                                              |
+|   HL perp      -0.2511 HYPE  @ $2,000.00      -$502.20        |
+|   HL spot      +0.2500 HYPE  @ $1,990.00       $497.50        |
+|   NET DELTA    -$4.70        [flat]                           |
++---------------------------------------------------------------+
+| FUNDING (hourly)                                              |
+|   HL           +0.0050%                                       |
++---------------------------------------------------------------+
+| ACCOUNTING                                                    |
+|   enters 3   exits 2   refusals 1                             |
+|   builder fee routed (est)   $0.02                            |
+|   realized funding (24h)     $1.37                            |
++---------------------------------------------------------------+
+| RECENT                                                        |
+|   18:00:36  enter             $60                             |
+|   18:01:40  flatten           2 ord                           |
++---------------------------------------------------------------+
+```
+
+The **builder fee routed** figure is a local estimate (routed notional × declared
+fee). The authoritative number is on-chain — the fee rail is live and
+verifiable via Hyperliquid referral state; we never call this "customer revenue."
+The net-delta line flags **STILL EXPOSED** if either leg is naked beyond the flat
+tolerance, so a half-filled pair can't hide.
 
 ## What it does
 
@@ -68,7 +109,8 @@ deltafarm flatten --cross          # close both legs
   without crashing.
 - **Accounting:** every enter / exit / flatten / funding / monitor event is
   appended to a local `events.jsonl`. `deltafarm pnl` reports
-  funding − fees − routed builder fee.
+  funding − fees − routed builder fee; `deltafarm dashboard` renders a live
+  terminal view (positions, delta, funding, builder-fee accrued).
 
 ## Non-custodial guarantee
 
@@ -152,6 +194,7 @@ deltafarm run                 # enters the basis pair (if the edge clears cost)
 deltafarm status              # show perp + spot positions (delta should be ~0)
 deltafarm monitor             # poll funding/delta; auto-exit when the edge is gone
 deltafarm pnl                 # funding / fees / routed builder fee / net
+deltafarm dashboard           # terminal view: positions / delta / funding / fee
 deltafarm flatten             # close both legs, return to flat
 ```
 
@@ -204,4 +247,5 @@ strategy against live data without placing orders.
 
 ## License
 
-See `LICENSE` (to be added).
+MIT — see [`LICENSE`](LICENSE). Non-custodial, self-hosted, no warranty; you run
+it on your own keys and bear your own trading and points-eligibility risk.
