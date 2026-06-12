@@ -24,7 +24,7 @@ class BasisStrategy:
                  expected_hold_hours: float, taker_fee_bps: float,
                  builder_fee_tenths_bp: int, max_order_usd: float,
                  max_notional_usd: float, slippage_bps: float = 5.0,
-                 max_spread_bps: float = 50.0):
+                 max_spread_bps: float = 50.0, leverage: int = 1):
         self.a = adapter
         self.coin = coin
         self.size_usd = size_usd
@@ -35,6 +35,7 @@ class BasisStrategy:
         self.max_notional_usd = max_notional_usd
         self.slippage_bps = slippage_bps
         self.max_spread_bps = max_spread_bps
+        self.leverage = leverage
 
     def _spot_symbol(self) -> str:
         return f"{self.coin}/USDC"
@@ -62,6 +63,17 @@ class BasisStrategy:
         # 8% spot-spread case). Guard before placing anything.
         check_spread(perp_q, self.max_spread_bps)
         check_spread(spot_q, self.max_spread_bps)
+
+        # Pin perp leverage + ISOLATED margin BEFORE opening the short. Isolated
+        # so a pump can only consume THIS leg's margin — HL spot does NOT
+        # collateralize the perp (separate wallets), so a delta-neutral book can
+        # still lose the short to liquidation on a spike. Refuse to open at the
+        # account default if the venue won't confirm the setting.
+        ack = self.a.set_perp_leverage(self.coin, self.leverage, is_cross=False)
+        if not (ack and ack.get("status") == "ok"):
+            raise LegFailure(
+                f"could not set {self.coin} perp leverage to {self.leverage}x "
+                f"isolated (ack={ack}); refusing to enter at the account default")
 
         # Coin-neutral size off the perp mid (the leg carrying the code is the
         # reference); the adapter rounds sz to the asset's szDecimals.

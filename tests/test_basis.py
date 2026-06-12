@@ -78,3 +78,26 @@ def test_enter_refuses_when_spot_book_too_wide():
     with pytest.raises(SpreadTooWide):
         s.enter()
     assert a.perp_orders == []   # nothing placed when a leg's book is unusable
+
+
+def test_enter_sets_isolated_leverage_before_placing_legs():
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=0.00005)
+    s = make_strategy(a, leverage=2)
+    s.enter()
+    assert a.leverage_calls == [dict(coin="ETH", leverage=2, is_cross=False)]
+
+
+def test_enter_aborts_and_places_nothing_when_leverage_set_rejected():
+    # venue rejects the leverage set -> refuse to open at the account default.
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=0.00005,
+                    leverage_ack={"status": "err", "response": "nope"})
+    s = make_strategy(a, leverage=2)
+    with pytest.raises(LegFailure, match="leverage"):
+        s.enter()
+    assert a.perp_orders == [] and a.spot_orders == []   # nothing placed
+
+
+def test_enter_defaults_to_1x_leverage():
+    a = FakeAdapter(mid_px=2000.0, funding_hourly=0.00005)
+    make_strategy(a).enter()
+    assert a.leverage_calls[-1]["leverage"] == 1

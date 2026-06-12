@@ -158,7 +158,10 @@ def render_dashboard(snap: DashboardSnapshot) -> str:
                 extra = str(e["error"])
             elif "orders" in e:
                 extra = f"{e['orders']} ord"
-            lines.append(_row(f"  {when}  {kind.ljust(18)}{extra}"))
+            # ljust pads short kinds into a column; the explicit space
+            # guarantees a separator even when a kind is >= the pad width
+            # (e.g. "cross_flatten_error" / "cross_enter_refused" are 19).
+            lines.append(_row(f"  {when}  {kind.ljust(19)} {extra}".rstrip()))
 
     lines.append("+" + "-" * (_W + 2) + "+")
     return "\n".join(lines)

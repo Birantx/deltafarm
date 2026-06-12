@@ -38,6 +38,22 @@ def test_shorts_higher_funding_venue_hedge_short():
     assert hedge.perp_orders[0]["is_buy"] is False   # hedge short
 
 
+def test_sets_isolated_leverage_on_hl_leg_before_entry():
+    hl = FakeAdapter(mid_px=2000.0, funding_hourly=0.0002)
+    hedge = FakeHedgeAdapter(mid_px=2000.0, funding_hourly=0.00001)
+    _strat(hl, hedge, hl_leverage=2).enter()
+    assert hl.leverage_calls == [dict(coin="ETH", leverage=2, is_cross=False)]
+
+
+def test_aborts_when_hl_leverage_set_rejected():
+    hl = FakeAdapter(mid_px=2000.0, funding_hourly=0.0002,
+                     leverage_ack={"status": "err"})
+    hedge = FakeHedgeAdapter(mid_px=2000.0, funding_hourly=0.00001)
+    with pytest.raises(LegFailure, match="leverage"):
+        _strat(hl, hedge, hl_leverage=2).enter()
+    assert hl.perp_orders == [] and hedge.perp_orders == []   # nothing placed
+
+
 def test_builder_code_only_on_hl_leg():
     hl = FakeAdapter(funding_hourly=0.0002)
     hedge = FakeHedgeAdapter(funding_hourly=0.00001)

@@ -31,9 +31,10 @@ class CrossVenueStrategy:
                  builder_fee_tenths_bp: int, max_order_usd: float,
                  max_notional_usd: float, slippage_bps: float = 5.0,
                  max_spread_bps: float = 50.0, size_jitter_frac: float = 0.0,
-                 rng: random.Random | None = None):
+                 rng: random.Random | None = None, hl_leverage: int = 1):
         self.hl = hl
         self.hedge = hedge
+        self.hl_leverage = hl_leverage
         self.coin = coin
         self.size_usd = size_usd
         self.hold_hours = expected_hold_hours
@@ -84,6 +85,18 @@ class CrossVenueStrategy:
 
         hl_is_buy = not hl_is_short          # HL long ⇒ buy ; HL short ⇒ sell
         hedge_is_buy = hl_is_short           # hedge is the opposite side
+
+        # Pin the HL leg's leverage + ISOLATED margin before opening it. Matters
+        # even when HL is the LONG side: an isolated HL leg can't drain the rest
+        # of the account on an adverse move. Refuse to open at the account
+        # default if the venue won't confirm. (Hedge venue leverage is the
+        # hedge adapter's concern; the builder/monetized leg is HL.)
+        ack = self.hl.set_perp_leverage(self.coin, self.hl_leverage,
+                                        is_cross=False)
+        if not (ack and ack.get("status") == "ok"):
+            raise LegFailure(
+                f"could not set HL {self.coin} perp leverage to "
+                f"{self.hl_leverage}x isolated (ack={ack}); refusing to enter")
 
         # Leg 1: HL (carries the builder code). Establish the monetized leg first.
         hl_px = marketable_limit_px(hl_is_buy, hl_q, self.slippage_bps)

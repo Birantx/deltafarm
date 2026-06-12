@@ -36,6 +36,20 @@ def test_builder_fee_estimate_uses_logged_size_for_open_and_close():
     assert s.builder_fee_routed_est_usd == (60.0 + 60.0) * 0.0002
 
 
+def test_monitor_exit_counts_as_exit():
+    # run_monitor / run_cross_monitor auto-close on a funding flip and emit
+    # {"kind": "exit"} — a real perp-routed close, must count like a flatten.
+    events = [
+        {"ts": 1.0, "kind": "enter", "size_usd": 60.0},
+        {"ts": 2.0, "kind": "exit", "orders": 2, "unfilled": 0},
+    ]
+    s = summarize(events, builder_fee_tenths_bp=20, default_size_usd=10.0)
+    assert s.enters == 1
+    assert s.exits == 1
+    # close reuses the last enter size: routed notional = 60 (open) + 60 (close)
+    assert s.builder_fee_routed_est_usd == (60.0 + 60.0) * 0.0002
+
+
 def test_flatten_without_orders_field_still_counts_as_exit():
     # legacy events (early testnet) logged flatten with no orders count.
     events = [{"ts": 1.0, "kind": "flatten", "coin": "HYPE"}]

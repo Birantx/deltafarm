@@ -131,3 +131,21 @@ class HyperliquidAdapter(ExchangeAdapter):
 
     def cancel(self, coin, oid):
         return self._exch.cancel(coin, oid)
+
+    def set_perp_leverage(self, coin, leverage, is_cross=False):
+        # is_cross=False => ISOLATED margin: a pump can only liquidate this
+        # leg's posted margin, never reach across to the rest of the account.
+        # Pass is_cross by KEYWORD — the SDK default is is_cross=True (cross), so
+        # a positional slip here would silently put real money on cross margin.
+        return self._exch.update_leverage(leverage, coin, is_cross=is_cross)
+
+    def perp_leverage(self, coin):
+        # HL only reports leverage for assets with an OPEN position; returns
+        # None pre-position. leverage.type is "cross" | "isolated".
+        state = self._info.user_state(self._acct)
+        for ap in state.get("assetPositions", []):
+            pos = ap["position"]
+            if pos["coin"] == coin:
+                lev = pos.get("leverage") or {}
+                return int(lev.get("value", 0)), (lev.get("type") == "cross")
+        return None

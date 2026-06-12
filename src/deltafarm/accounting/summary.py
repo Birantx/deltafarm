@@ -4,7 +4,11 @@ from dataclasses import dataclass
 
 # Event kinds that route an HL perp order (and therefore a builder fee).
 _OPEN_KINDS = {"enter", "cross_enter"}
-_CLOSE_KINDS = {"flatten", "cross_flatten"}        # a real close (perp routed)
+# A real close that routed the HL perp fee. "flatten"/"cross_flatten" are the
+# manual CLI closes; "exit" is the monitor's AUTO-close on a funding flip
+# (run_monitor / run_cross_monitor both emit it). Excluding "exit" undercounts
+# exits and the close-side builder fee on any monitor-driven run.
+_CLOSE_KINDS = {"flatten", "cross_flatten", "exit"}
 _REFUSAL_KINDS = {"enter_refused", "cross_enter_refused"}
 # *_error events mean we did NOT trade — never counted as an exit or a refusal.
 

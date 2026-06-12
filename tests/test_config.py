@@ -55,3 +55,18 @@ def test_new_fields_override_from_env():
     assert cfg.max_spread_bps == 30.0
     assert cfg.slippage_bps == 8.0
     assert cfg.poll_interval_secs == 15.0
+
+
+def test_hl_perp_leverage_defaults_to_one():
+    # safest default: 1x = widest liquidation distance for a given margin.
+    assert Config.from_env(BASE).hl_perp_leverage == 1
+
+
+def test_hl_perp_leverage_parsed_when_set():
+    assert Config.from_env({**BASE, "HL_PERP_LEVERAGE": "2"}).hl_perp_leverage == 2
+
+
+def test_hl_perp_leverage_out_of_range_raises():
+    for bad in ("0", "11", "-1"):
+        with pytest.raises(ConfigError, match="HL_PERP_LEVERAGE"):
+            Config.from_env({**BASE, "HL_PERP_LEVERAGE": bad})

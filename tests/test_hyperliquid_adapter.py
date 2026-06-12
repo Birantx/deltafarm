@@ -57,6 +57,30 @@ def test_perp_order_carries_a_cloid():
     assert kwargs.get("cloid") is not None
 
 
+def test_set_perp_leverage_uses_isolated_margin():
+    a, info, exch = make_adapter()
+    exch.update_leverage.return_value = {"status": "ok"}
+    ack = a.set_perp_leverage("ETH", 2, is_cross=False)
+    # SDK signature is update_leverage(leverage, name, is_cross); is_cross MUST
+    # be passed by keyword (SDK default is True/cross) so it can't silently flip.
+    exch.update_leverage.assert_called_once_with(2, "ETH", is_cross=False)
+    assert ack == {"status": "ok"}
+
+
+def test_perp_leverage_reads_open_position_margin_mode():
+    a, info, exch = make_adapter()
+    info.user_state.return_value = {"assetPositions": [
+        {"position": {"coin": "ETH",
+                      "leverage": {"type": "isolated", "value": 2}}}]}
+    assert a.perp_leverage("ETH") == (2, False)
+
+
+def test_perp_leverage_none_when_no_position():
+    a, info, exch = make_adapter()
+    info.user_state.return_value = {"assetPositions": []}
+    assert a.perp_leverage("ETH") is None
+
+
 def test_perp_order_retries_transient_with_same_cloid():
     a, info, exch = make_adapter()
     seen = []

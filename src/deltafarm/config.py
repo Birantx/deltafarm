@@ -2,6 +2,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 BUILDER_FEE_CAP_TENTHS_BP = 100  # 0.10% perp cap
+# A delta-neutral basis book wants LOW leverage (1-2x): the spot leg is fully
+# funded and the short perp's only job is to neutralize delta, not to lever up.
+# This cap blocks the two footguns — inheriting a high cross default, and a
+# fat-fingered HL_PERP_LEVERAGE — that can liquidate the short on a pump even
+# while net delta is flat (HL spot does NOT collateralize the perp).
+MAX_PERP_LEVERAGE = 10
 
 
 class ConfigError(Exception):
@@ -22,6 +28,9 @@ class Config:
     taker_fee_bps: float
     network: str
     main_key: str | None = None
+    # Perp leverage for the short leg, applied as ISOLATED margin in the enter
+    # path. Default 1x = safest (widest liquidation distance for a given margin).
+    hl_perp_leverage: int = 1
     max_spread_bps: float = 50.0      # refuse entry if book spread wider (bad-fill guard)
     slippage_bps: float = 5.0         # marketable buffer BEYOND the far touch
     poll_interval_secs: float = 60.0  # monitor loop cadence
@@ -58,6 +67,12 @@ class Config:
             raise ConfigError(
                 f"SIZE_JITTER_FRAC must be in [0, 1), got {size_jitter_frac}")
 
+        hl_perp_leverage = int(env.get("HL_PERP_LEVERAGE", "1"))
+        if not 1 <= hl_perp_leverage <= MAX_PERP_LEVERAGE:
+            raise ConfigError(
+                f"HL_PERP_LEVERAGE must be in 1..{MAX_PERP_LEVERAGE} "
+                f"(delta-neutral wants 1-2x), got {hl_perp_leverage}")
+
         return Config(
             agent_key=req("HL_AGENT_KEY"),
             account_address=req("HL_ACCOUNT_ADDRESS").lower(),
@@ -71,6 +86,7 @@ class Config:
             taker_fee_bps=float(req("TAKER_FEE_BPS")),
             network=network,
             main_key=env.get("HL_MAIN_KEY") or None,
+            hl_perp_leverage=hl_perp_leverage,
             max_spread_bps=float(env.get("MAX_SPREAD_BPS", "50")),
             slippage_bps=float(env.get("SLIPPAGE_BPS", "5")),
             poll_interval_secs=float(env.get("POLL_INTERVAL_SECS", "60")),

@@ -79,3 +79,18 @@ class ExchangeAdapter(ABC):
         """Realized funding records since `start_ms` (epoch ms). Adapters that
         can't report it (e.g. paper/dry-run) return an empty list."""
         return []
+
+    def set_perp_leverage(self, coin: str, leverage: int,
+                          is_cross: bool = False) -> dict:
+        """Set perp leverage + margin mode for `coin`. `is_cross=False` =
+        ISOLATED, so a price spike can only consume THIS leg's margin (on HL,
+        spot balances do NOT collateralize the perp). Default is a benign no-op
+        for adapters that place nothing real (paper/dry-run): it changes no
+        on-chain state and returns an ok ack so the enter path proceeds."""
+        return {"status": "ok", "skipped": True}
+
+    def perp_leverage(self, coin: str) -> tuple[int, bool] | None:
+        """Actual (leverage, is_cross) for an OPEN position in `coin`, or None
+        when unknown (no position, or an adapter that can't report it). Used to
+        verify the live setting matches config after entry."""
+        return None

@@ -5,7 +5,7 @@ from deltafarm.core.exchanges.hedge import HedgeAdapter
 class FakeAdapter(ExchangeAdapter):
     def __init__(self, mid_px=2000.0, funding_hourly=0.00005,
                  builder=None, fail_perp=False, spot_mid_px=None, spread_bps=4.0,
-                 fail_reduce_only=False):
+                 fail_reduce_only=False, leverage_ack=None):
         self._mid = mid_px
         self._spot_mid = spot_mid_px if spot_mid_px is not None else mid_px
         self._spread = spread_bps / 1e4
@@ -18,6 +18,12 @@ class FakeAdapter(ExchangeAdapter):
         self.last_perp_builder = None
         self._positions: list[Position] = []
         self._spot: dict[str, float] = {}
+        # leverage: record every set; report back what stuck so the post-enter
+        # verify can read it. `leverage_ack` lets a test simulate a venue that
+        # rejects the set (non-ok ack).
+        self._leverage_ack = leverage_ack or {"status": "ok"}
+        self.leverage_calls: list[dict] = []
+        self._leverage: tuple[int, bool] | None = None
 
     def mid(self, coin): return self._mid
     def spot_mid(self, pair): return self._spot_mid
@@ -54,6 +60,16 @@ class FakeAdapter(ExchangeAdapter):
                            oid=2, raw={})
 
     def cancel(self, coin, oid): return {"status": "ok"}
+
+    def set_perp_leverage(self, coin, leverage, is_cross=False):
+        self.leverage_calls.append(
+            dict(coin=coin, leverage=leverage, is_cross=is_cross))
+        if self._leverage_ack.get("status") == "ok":
+            self._leverage = (leverage, is_cross)
+        return self._leverage_ack
+
+    def perp_leverage(self, coin):
+        return self._leverage
 
 
 class FakeHedgeAdapter(HedgeAdapter):

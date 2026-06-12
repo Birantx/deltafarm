@@ -74,7 +74,30 @@ def _strategy(adapter, cfg: Config) -> BasisStrategy:
                          cfg.expected_hold_hours, cfg.taker_fee_bps,
                          cfg.builder_fee_tenths_bp, cfg.max_order_usd,
                          cfg.max_notional_usd, cfg.slippage_bps,
-                         cfg.max_spread_bps)
+                         cfg.max_spread_bps, leverage=cfg.hl_perp_leverage)
+
+
+def _verify_perp_leverage(adapter, cfg: Config, paper: bool) -> None:
+    """Post-enter assert: the OPEN HL perp position must sit at the configured
+    leverage in ISOLATED margin. Enter() already set it and aborts if the venue
+    rejects; this confirms the setting actually stuck on-chain. Loud WARNING on
+    mismatch (the position is open — the operator must SEE it, not have it
+    buried). Skipped in paper (nothing real was opened)."""
+    if paper:
+        return
+    actual = adapter.perp_leverage(cfg.pair_coin)
+    if actual is None:
+        print(f"NOTE: could not read back {cfg.pair_coin} perp leverage to "
+              f"verify (no position reported yet).")
+        return
+    value, is_cross = actual
+    if value != cfg.hl_perp_leverage or is_cross:
+        mode = "cross" if is_cross else "isolated"
+        print(f"WARNING: {cfg.pair_coin} perp leverage is {value}x {mode}, "
+              f"expected {cfg.hl_perp_leverage}x isolated — margin posture is "
+              f"NOT what was configured. Check the position before it pumps.")
+    else:
+        print(f"verified: {cfg.pair_coin} perp leverage = {value}x isolated")
 
 
 def build_lighter_client(cfg: Config):
@@ -115,7 +138,7 @@ def _cross_strategy(hl_adapter, hedge_adapter, cfg: Config) -> CrossVenueStrateg
         cfg.expected_hold_hours, cfg.taker_fee_bps, cfg.hedge_taker_bps,
         cfg.builder_fee_tenths_bp, cfg.max_order_usd, cfg.max_notional_usd,
         cfg.slippage_bps, cfg.max_spread_bps, cfg.size_jitter_frac,
-        random.Random())
+        random.Random(), hl_leverage=cfg.hl_perp_leverage)
 
 
 def _run_cross(cfg: Config, args) -> None:
@@ -147,6 +170,7 @@ def _run_cross(cfg: Config, args) -> None:
                                 "forced": args.force})
         print(tag + "entered cross-venue pair"
               + (" (forced)" if args.force else ""))
+        _verify_perp_leverage(hl, cfg, args.paper)
     elif args.cmd == "flatten":
         try:
             results = s.exit()
@@ -334,6 +358,7 @@ def main() -> None:
                                 "funding": a.funding(cfg.pair_coin)})
         print(("[paper] " if args.paper else "") + "entered basis pair"
               + (" (forced)" if args.force else ""))
+        _verify_perp_leverage(a, cfg, args.paper)
     elif args.cmd == "monitor":
         s = _strategy(a, cfg)
         delta_tol = 0.02 * cfg.size_usd   # 2% of notional

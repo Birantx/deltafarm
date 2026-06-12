@@ -88,6 +88,18 @@ def test_render_cross_shows_both_venue_funding():
     assert "Lighter" in out
 
 
+def test_render_separates_long_event_kind_from_its_detail():
+    # "cross_flatten_error" is 19 chars — wider than the column pad — so the
+    # detail must NOT collide with the name ("...errorno asks").
+    snap = _snapshot(recent=[
+        {"ts": 1781190036.0, "kind": "cross_flatten_error", "error": "no asks"},
+    ])
+    out = render_dashboard(snap)
+    assert "cross_flatten_errorno" not in out
+    assert "cross_flatten_error" in out
+    assert "no asks" in out
+
+
 def test_render_handles_no_positions():
     out = render_dashboard(_snapshot(legs=[], net_delta_usd=0.0))
     assert "flat" in out.lower() or "no position" in out.lower()
