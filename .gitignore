@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .coverage
 *.jsonl
+*.bak
 .venv/
 *.egg-info/
 build/
