@@ -16,6 +16,21 @@ funding (and accrues points/volume on your own account).
 > cross-venue walk against Lighter's real book. Working, tested software — not
 > investment advice and not a yield guarantee.
 
+## Verify the live run
+
+The mainnet builder-fee rail is verifiable on-chain — there's no "trust me." Query
+the dedicated builder wallet's Hyperliquid referral state and read `builderRewards`:
+
+```bash
+curl -s https://api.hyperliquid.xyz/info -H 'content-type: application/json' \
+  -d '{"type":"referral","user":"0x670e190af40779C355351E3673E8742e3048c65F"}'
+```
+
+That wallet receives the builder fee from the Hyperliquid perp leg's builder code.
+The figure grows as the bot trades; nothing in this repo can fabricate an on-chain
+balance. This is the structural point of deltafarm — the economics are on-chain and
+checkable, not a self-reported number.
+
 ## Cross-venue hedge
 
 The cross-venue strategy holds **opposite perp legs on two venues** so net price
