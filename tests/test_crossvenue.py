@@ -114,6 +114,31 @@ def test_hedge_fails_and_hl_unwind_fails_is_still_exposed():
     assert "STILL EXPOSED" in str(e.value)
 
 
+def test_hedge_exposure_unknown_does_NOT_unwind_hl():
+    # A lagging hedge endpoint reports filled=False but exposure_unknown=True.
+    # The strategy must HALT (STILL EXPOSED) and NOT place a naked HL unwind.
+    hl = FakeAdapter(funding_hourly=0.0002)
+    hedge = FakeHedgeAdapter(funding_hourly=0.00001, fail=True,
+                             exposure_unknown=True)
+    with pytest.raises(LegFailure) as e:
+        _strat(hl, hedge).enter()
+    assert "STILL EXPOSED" in str(e.value) and "NOT auto-unwinding" in str(e.value)
+    # only the entry order — NO reduce_only unwind was placed on HL
+    assert len(hl.perp_orders) == 1 and hl.perp_orders[0]["reduce_only"] is False
+
+
+def test_hedge_false_negative_position_blocks_unwind():
+    # The hedge leg ACTUALLY filled (position present) but under-reported it as
+    # filled=False. Position truth must block the naked unwind.
+    hl = FakeAdapter(funding_hourly=0.0002)
+    hedge = FakeHedgeAdapter(funding_hourly=0.00001, fail=True,
+                             leave_position_on_fail=True)
+    with pytest.raises(LegFailure) as e:
+        _strat(hl, hedge).enter()
+    assert "STILL EXPOSED" in str(e.value)
+    assert len(hl.perp_orders) == 1 and hl.perp_orders[0]["reduce_only"] is False
+
+
 def test_exit_closes_both_legs_reduce_only():
     hl = FakeAdapter(funding_hourly=0.0002)
     hedge = FakeHedgeAdapter(funding_hourly=0.00001)

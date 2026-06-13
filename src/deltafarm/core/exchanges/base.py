@@ -11,6 +11,12 @@ class OrderResult:
     sz: float
     oid: int | None
     raw: dict
+    # True => the fill state could NOT be confirmed (e.g. an eventually-consistent
+    # order endpoint lagged past budget and the position read was ambiguous). A
+    # position MAY exist. Callers MUST treat this as STILL EXPOSED — halt, never
+    # auto-unwind a "surviving" leg on this alone (a flaky endpoint must not be able
+    # to solo-trigger a naked close on real money). Default False = fully confirmed.
+    exposure_unknown: bool = False
 
 
 @dataclass(frozen=True)

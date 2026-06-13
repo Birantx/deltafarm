@@ -77,12 +77,18 @@ class FakeHedgeAdapter(HedgeAdapter):
     interface has no builder param — a test can assert that)."""
 
     def __init__(self, mid_px=2000.0, funding_hourly=0.00002, fail=False,
-                 spread_bps=4.0, fail_reduce_only=False):
+                 spread_bps=4.0, fail_reduce_only=False, exposure_unknown=False,
+                 leave_position_on_fail=False):
         self._mid = mid_px
         self._spread = spread_bps / 1e4
         self._funding = funding_hourly
         self._fail = fail
         self._fail_reduce_only = fail_reduce_only
+        # exposure_unknown: the fill could not be confirmed (lagging endpoint).
+        # leave_position_on_fail: simulate a REAL fill the venue under-reported as
+        # filled=False (the false-negative that must never trigger a naked unwind).
+        self._exposure_unknown = exposure_unknown
+        self._leave_position_on_fail = leave_position_on_fail
         self.perp_orders: list[dict] = []
         self._positions: list[Position] = []
 
@@ -99,8 +105,13 @@ class FakeHedgeAdapter(HedgeAdapter):
         self.perp_orders.append(dict(coin=coin, is_buy=is_buy, sz=sz,
                                      limit_px=limit_px, reduce_only=reduce_only))
         if self._fail or (reduce_only and self._fail_reduce_only):
+            if self._leave_position_on_fail and not reduce_only:
+                # the order actually filled; the venue just under-reported it
+                self._positions = [Position(coin=coin, szi=(sz if is_buy else -sz),
+                                            entry_px=limit_px)]
             return OrderResult(ok=False, filled=False, avg_px=None, sz=0,
-                               oid=None, raw={"error": "rejected"})
+                               oid=None, raw={"error": "rejected"},
+                               exposure_unknown=self._exposure_unknown)
         szi = sz if is_buy else -sz
         self._positions = [Position(coin=coin, szi=szi, entry_px=limit_px)]
         return OrderResult(ok=True, filled=True, avg_px=limit_px, sz=sz,

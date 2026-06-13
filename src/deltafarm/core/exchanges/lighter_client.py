@@ -137,6 +137,10 @@ class LighterLiveClient:
         async def run():
             signer = await self._open_signer()
             try:
+                # Snapshot the position BEFORE ordering — it is the authoritative
+                # fallback if the (eventually-consistent) order endpoint lags past
+                # our poll budget. Can't be read after the fact, so capture it now.
+                pre_szi, _pre_entry = await self._coin_position(signer.api_client, coin)
                 api_key_index, nonce = signer.nonce_manager.next_nonce(self._api_key_index)
                 # marketable LIMIT-IOC: cross the spread up to limit_px, cancel the rest —
                 # no resting order, bounded slippage. is_ask is the INVERSE of is_buy.
@@ -149,7 +153,8 @@ class LighterLiveClient:
                     reduce_only=reduce_only, trigger_price=0,
                     nonce=nonce, api_key_index=api_key_index)
                 if err is not None or resp is None or getattr(resp, "code", None) != 200:
-                    return {"ok": False, "filled": False, "avg_px": None, "sz": 0.0, "oid": coid}
+                    return {"ok": False, "filled": False, "avg_px": None, "sz": 0.0,
+                            "oid": coid, "fill_status": "rejected"}
                 # The ack carries NO fill; confirm via a follow-up authed query. Wait for
                 # the predicted execution time first. predicted_execution_time_ms is an
                 # ABSOLUTE epoch-ms timestamp, NOT a duration (live-caught: feeding it
@@ -158,26 +163,84 @@ class LighterLiveClient:
                 # a stale/garbage value can never stall the fill query.
                 wait_s = (getattr(resp, "predicted_execution_time_ms", 0) - time.time() * 1000) / 1000.0
                 await asyncio.sleep(min(max(wait_s, 0.25), 3.0))
-                avg_px, filled_sz, oid = await self._fill_status(signer, coid)
-                return {"ok": True, "filled": filled_sz > 0, "avg_px": avg_px,
-                        "sz": filled_sz if filled_sz > 0 else sz,
-                        "oid": oid if oid is not None else coid}
+                avg_px, filled_sz, oid, terminal = await self._fill_status(signer, coid)
+                if terminal:
+                    # Authoritative: the order reached a terminal (inactive) state.
+                    return {"ok": True, "filled": filled_sz > 0, "avg_px": avg_px,
+                            "sz": filled_sz if filled_sz > 0 else sz,
+                            "oid": oid if oid is not None else coid,
+                            "fill_status": "confirmed"}
+                # Endpoint lagged past budget. NEVER conclude filled=False from a silent
+                # order row — the position is the source of truth. Reconcile against it.
+                post_szi, post_entry = await self._coin_position(signer.api_client, coin)
+                return self._reconcile_fill(coid, is_buy, sz, pre_szi, post_szi, post_entry)
             finally:
                 await signer.close()
         return asyncio.run(run())
 
-    async def _fill_status(self, signer, coid: int):
+    async def _fill_status(self, signer, coid: int, budget_s: float = 5.0,
+                           cadence_s: float = 0.4):
+        """Poll the (eventually-consistent) inactive-orders endpoint until OUR order
+        reaches a terminal state, or the budget expires.
+
+        Returns (avg_px, filled_sz, order_index, terminal):
+          terminal=True  -> the order row was found; filled_sz is authoritative
+                            (read off the row even when status is 'canceled', since a
+                            partial-fill IOC cancels the remainder with a REAL fill).
+          terminal=False -> the order never appeared within budget; the caller MUST
+                            fall back to position truth, NOT assume no fill.
+        A missed fill is catastrophic (false leg-failure -> naked unwind); extra
+        latency is free, so the budget is generous and terminal-driven."""
         auth, _ = signer.create_auth_token_with_expiry(api_key_index=self._api_key_index)
         oa = lighter.OrderApi(signer.api_client)
-        res = await oa.account_inactive_orders(
-            authorization=auth, account_index=self._account_index,
-            market_id=next(iter(self._coin_to_market.values())), limit=50)
-        for o in res.orders:
-            if o.client_order_index == coid:
-                f = float(o.filled_base_amount)
-                avg = (float(o.filled_quote_amount) / f) if f > 0 else None
-                return avg, f, o.order_index
-        return None, 0.0, None
+        mkt = next(iter(self._coin_to_market.values()))
+        deadline = time.time() + budget_s
+        while True:
+            res = await oa.account_inactive_orders(
+                authorization=auth, account_index=self._account_index,
+                market_id=mkt, limit=50)
+            for o in res.orders:
+                if o.client_order_index == coid:
+                    f = float(o.filled_base_amount)
+                    avg = (float(o.filled_quote_amount) / f) if f > 0 else None
+                    return avg, f, o.order_index, True
+            if time.time() >= deadline:
+                return None, 0.0, None, False
+            await asyncio.sleep(cadence_s)
+
+    async def _coin_position(self, api_client, coin: str):
+        """(signed_size, entry_px) for `coin`, or (0.0, None) if flat. Account-by-index
+        is a public read; reuse whatever ApiClient the caller already holds."""
+        resp = await lighter.AccountApi(api_client).account(
+            by="index", value=str(self._account_index))
+        for p in resp.accounts[0].positions:
+            d = position_dict(p)
+            if d and d["coin"] == coin:
+                return d["szi"], d.get("entry_px")
+        return 0.0, None
+
+    def _reconcile_fill(self, coid, is_buy, sz, pre_szi, post_szi, post_entry) -> dict:
+        """Decide the fill from POSITION DELTA when the order endpoint lagged. Three
+        outcomes: confirmed-no-fill (position didn't move -> safe), filled (moved ~the
+        order size), or UNKNOWN (ambiguous partial -> exposure_unknown -> STILL EXPOSED;
+        the strategy must halt, never auto-unwind on this)."""
+        delta = post_szi - pre_szi
+        signed_expect = sz if is_buy else -sz
+        tol = max(0.02 * sz, 10 ** -self._szdec)
+        if abs(delta) <= tol:
+            # Position did not move -> the order genuinely took nothing. Safe.
+            return {"ok": True, "filled": False, "avg_px": None, "sz": 0.0,
+                    "oid": coid, "fill_status": "no-fill-by-position"}
+        if abs(delta - signed_expect) <= tol:
+            # Moved ~the order size in the expected direction -> it filled. Use the
+            # post entry_px as the avg only if we opened from flat (else it is blended).
+            avg = post_entry if abs(pre_szi) <= tol else None
+            return {"ok": True, "filled": True, "avg_px": avg, "sz": abs(delta),
+                    "oid": coid, "fill_status": "fill-by-position"}
+        # Ambiguous (partial / unexpected delta) -> cannot confirm. Surface as exposed.
+        return {"ok": True, "filled": False, "avg_px": None, "sz": 0.0, "oid": coid,
+                "exposure_unknown": True, "fill_status": "unknown",
+                "position_delta": delta}
 
     def cancel(self, coin, oid) -> dict:
         mkt = self._market(coin)

@@ -28,6 +28,9 @@ def _parse_ack(ack: dict) -> OrderResult:
         sz=float(ack.get("sz", 0.0)),
         oid=ack.get("oid"),
         raw=dict(ack),
+        # fill state could not be confirmed (endpoint lag + ambiguous position) ->
+        # the strategy must treat this as STILL EXPOSED, never auto-unwind on it.
+        exposure_unknown=bool(ack.get("exposure_unknown")),
     )
 
 

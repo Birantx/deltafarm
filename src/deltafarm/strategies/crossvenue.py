@@ -110,8 +110,22 @@ class CrossVenueStrategy:
         hedge_res = self.hedge.place_perp_order(self.coin, is_buy=hedge_is_buy,
                                                 sz=sz, limit_px=hedge_px)
         if not hedge_res.filled:
-            # Unwind the HL leg — never hold naked delta. Fresh quote (the entry
-            # snapshot is stale) + confirm the unwind actually filled.
+            # Before unwinding the HL leg, CONFIRM the hedge is really flat against
+            # POSITION TRUTH. A flaky/lagging hedge fill flag must never solo-trigger a
+            # naked close: if the fill is unknown, or the hedge actually holds a
+            # position, we may be (partially) hedged — unwinding the HL leg here would
+            # CREATE the naked exposure we are trying to avoid. Halt and surface STILL
+            # EXPOSED for manual reconciliation instead.
+            hedge_pos = self._position_size(self.hedge, self.coin)
+            tol = max(0.02 * sz, 1e-9)
+            if hedge_res.exposure_unknown or abs(hedge_pos) > tol:
+                raise LegFailure(
+                    f"hedge leg fill UNCONFIRMED (exposure_unknown="
+                    f"{hedge_res.exposure_unknown}, hedge {self.coin} position="
+                    f"{hedge_pos}) — STILL EXPOSED, NOT auto-unwinding the HL leg; "
+                    f"reconcile both venues manually. hedge={hedge_res.raw}")
+            # Confirmed flat on the hedge venue -> safe to unwind the HL leg. Fresh
+            # quote (the entry snapshot is stale) + confirm the unwind actually filled.
             fresh = self.hl.book(self.coin)
             unwind_px = marketable_limit_px(not hl_is_buy, fresh, self.slippage_bps)
             unwind = self.hl.place_perp_order(self.coin, is_buy=not hl_is_buy,
@@ -123,6 +137,15 @@ class CrossVenueStrategy:
                     f"EXPOSED (naked HL {'long' if hl_is_buy else 'short'} {sz}): "
                     f"hedge={hedge_res.raw} unwind={unwind.raw}")
             raise LegFailure(f"hedge leg failed, HL unwound: {hedge_res.raw}")
+
+    def _position_size(self, adapter, coin: str) -> float:
+        """Signed perp position size for `coin` on `adapter` (0.0 if flat). Position
+        truth — used to confirm a leg's real state before any unwind decision, so a
+        lagging fill flag can't trigger a naked close."""
+        for pos in adapter.perp_positions():
+            if pos.coin == coin:
+                return pos.szi
+        return 0.0
 
     def _close_perp(self, adapter, coin: str) -> list:
         results = []
