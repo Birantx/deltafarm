@@ -43,6 +43,26 @@ def test_funding_parsed_from_asset_ctxs():
     assert a.funding("ETH") == 0.00005
 
 
+def test_funding_history_calls_user_funding_history_sdk_method():
+    # Regression: funding_history once called info.user_funding (no such SDK
+    # method), which AttributeError'd only on the LIVE Info — a bare MagicMock
+    # auto-fabricates the attribute and hides it. Pin the exact method name the
+    # dashboard's realized-funding path depends on, like the leverage test does.
+    a, info, exch = make_adapter()
+    records = [{"delta": {"type": "funding", "usdc": "0.5"}}]
+    info.user_funding_history.return_value = records
+    out = a.funding_history(1700000000000)
+    info.user_funding_history.assert_called_once_with("0xacct", 1700000000000)
+    assert out == records
+
+
+def test_sdk_info_exposes_user_funding_history():
+    # Belt-and-suspenders: catch an SDK rename in CI, not on mainnet. The live
+    # dashboard crash was exactly this method name drifting from the SDK.
+    from hyperliquid.info import Info
+    assert hasattr(Info, "user_funding_history")
+
+
 def test_spot_order_has_no_builder():
     a, info, exch = make_adapter()
     a.place_spot_order("ETH/USDC", is_buy=True, sz=0.03, limit_px=2010.0)

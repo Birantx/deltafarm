@@ -86,7 +86,7 @@ class HyperliquidAdapter(ExchangeAdapter):
 
     def funding_history(self, start_ms: int) -> list[dict]:
         """Realized funding records for the account since `start_ms` (epoch ms)."""
-        return self._info.user_funding(self._acct, start_ms)
+        return self._info.user_funding_history(self._acct, start_ms)
 
     def perp_positions(self) -> list[Position]:
         state = self._info.user_state(self._acct)
