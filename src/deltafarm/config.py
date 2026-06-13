@@ -44,6 +44,7 @@ class Config:
     lighter_market_index: int | None = None
     lighter_size_decimals: int = 6
     lighter_price_decimals: int = 6
+    lighter_api_key_index: int = 0       # which registered L2 api-key slot the signing key occupies
 
     @staticmethod
     def from_env(env: dict[str, str]) -> "Config":
@@ -103,4 +104,5 @@ class Config:
                 if env.get("LIGHTER_MARKET_INDEX") else None),
             lighter_size_decimals=int(env.get("LIGHTER_SIZE_DECIMALS", "6")),
             lighter_price_decimals=int(env.get("LIGHTER_PRICE_DECIMALS", "6")),
+            lighter_api_key_index=int(env.get("LIGHTER_API_KEY_INDEX", "0")),
         )

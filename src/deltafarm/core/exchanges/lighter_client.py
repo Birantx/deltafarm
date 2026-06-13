@@ -19,10 +19,11 @@ stays behind the live-validated seam.
 
 READ path (mid/top_of_book/funding/raw_positions): public HTTP via `lighter.ApiClient`,
 NO signing key, NO native binary. Validated live against mainnet market_id=24 (HYPE).
-WRITE path (submit_order/cancel): `lighter.SignerClient` with the L2 api key, built
-LAZILY on first write (so the read/paper path needs neither the key nor the native
-signer). The order + fill-confirmation mapping is the LIVE-VALIDATE seam — exercised the
-first time a real tiny cross pair runs, exactly as the HL adapter was validated.
+WRITE path (submit_order/cancel): `lighter.SignerClient` with the L2 api key, built +
+closed INSIDE each call's event loop (never cached — aiohttp clients are loop-bound, and
+each call is its own asyncio.run). The read/paper path builds no signer, so it needs
+neither the key nor the native signer. The order + fill-confirmation mapping is the
+LIVE-VALIDATE seam — exercised the first time a real tiny cross pair runs.
 """
 from __future__ import annotations
 
@@ -33,22 +34,24 @@ import lighter
 
 from .lighter_mappings import best_bid_ask, lighter_funding, position_dict
 
-# api_key_index slot the L2 signing key is registered under for the account.
-# Live-confirmed: nextNonce(account_index, api_key_index=0) returns a valid nonce.
-API_KEY_INDEX = 0
+# Default api_key_index slot if none is configured. The slot the L2 signing key is
+# actually registered under is account-specific — pass it in (LIGHTER_API_KEY_INDEX).
+# (Live-caught: this account's key is at slot 4, not 0; a hardcoded 0 made check_client
+# reject the signer with "private key does not match the one on Lighter".)
+DEFAULT_API_KEY_INDEX = 0
 
 
 class LighterLiveClient:
     def __init__(self, *, host: str, market_index: int, account_index: int,
                  api_key: str | None, size_decimals: int, price_decimals: int,
-                 coin: str):
+                 coin: str, api_key_index: int = DEFAULT_API_KEY_INDEX):
         self._host = host
         self._coin_to_market = {coin: int(market_index)}
         self._account_index = int(account_index)
         self._api_key = api_key
+        self._api_key_index = int(api_key_index)
         self._szdec = int(size_decimals)
         self._pxdec = int(price_decimals)
-        self._signer = None                       # lazy — built on first order
         self._coid = int(time.time() * 1000) % 1_000_000_000   # unique-ish base
 
     def _market(self, coin: str) -> int:
@@ -104,52 +107,67 @@ class LighterLiveClient:
             return [d for d in (position_dict(p) for p in resp.accounts[0].positions) if d]
         return self._read(fn)
 
-    # --- write path: lazy signer; LIVE-VALIDATE seam (not exercised in paper) ---
-    def _get_signer(self):
-        if self._signer is None:
-            if not self._api_key:
-                raise RuntimeError("LIGHTER_API_KEY required to place live Lighter orders")
-            self._signer = lighter.SignerClient(
-                url=self._host, account_index=self._account_index,
-                api_private_keys={API_KEY_INDEX: self._api_key})
-            err = self._signer.check_client()       # sync; None == OK
-            if err is not None:
-                raise RuntimeError(f"Lighter signer check failed: {err}")
-        return self._signer
+    # --- write path: LIVE-VALIDATE seam (not exercised in paper) ---
+    # The signer is built + closed INSIDE each call's event loop, never cached. Two
+    # reasons, both live-caught: (1) SignerClient.__init__ builds an aiohttp
+    # ApiClient, whose TCPConnector requires a RUNNING loop — building it in sync
+    # context raised "no running event loop"; (2) an aiohttp client is bound to the
+    # loop that created it, so a cached signer would break on the 2nd order (each
+    # call is its own asyncio.run loop → "Event loop is closed"). Per-call build also
+    # re-runs check_client every order and re-syncs the nonce from chain.
+    async def _open_signer(self):
+        if not self._api_key:
+            raise RuntimeError("LIGHTER_API_KEY required to place live Lighter orders")
+        signer = lighter.SignerClient(
+            url=self._host, account_index=self._account_index,
+            api_private_keys={self._api_key_index: self._api_key})
+        err = signer.check_client()                 # sync FFI; None == OK
+        if err is not None:
+            await signer.close()
+            raise RuntimeError(f"Lighter signer check failed: {err}")
+        return signer
 
     def submit_order(self, coin, is_buy, sz, limit_px, reduce_only=False) -> dict:
         mkt = self._market(coin)
-        signer = self._get_signer()
         self._coid += 1
         coid = self._coid
         base_amount = round(sz * 10 ** self._szdec)        # signed path scales to ints
         price = round(limit_px * 10 ** self._pxdec)
 
         async def run():
-            api_key_index, nonce = signer.nonce_manager.next_nonce(API_KEY_INDEX)
-            # marketable LIMIT-IOC: cross the spread up to limit_px, cancel the rest —
-            # no resting order, bounded slippage. is_ask is the INVERSE of is_buy.
-            _tx, resp, err = await signer.create_order(
-                market_index=mkt, client_order_index=coid,
-                base_amount=base_amount, price=price, is_ask=(not is_buy),
-                order_type=signer.ORDER_TYPE_LIMIT,
-                time_in_force=signer.ORDER_TIME_IN_FORCE_IMMEDIATE_OR_CANCEL,
-                order_expiry=signer.DEFAULT_IOC_EXPIRY,
-                reduce_only=reduce_only, trigger_price=0,
-                nonce=nonce, api_key_index=api_key_index)
-            if err is not None or resp is None or getattr(resp, "code", None) != 200:
-                return {"ok": False, "filled": False, "avg_px": None, "sz": 0.0, "oid": coid}
-            # The ack carries NO fill; confirm via a follow-up authed query.
-            await asyncio.sleep(max(getattr(resp, "predicted_execution_time_ms", 0), 250) / 1000)
-            avg_px, filled_sz, oid = await self._fill_status(coid)
-            return {"ok": True, "filled": filled_sz > 0, "avg_px": avg_px,
-                    "sz": filled_sz if filled_sz > 0 else sz,
-                    "oid": oid if oid is not None else coid}
+            signer = await self._open_signer()
+            try:
+                api_key_index, nonce = signer.nonce_manager.next_nonce(self._api_key_index)
+                # marketable LIMIT-IOC: cross the spread up to limit_px, cancel the rest —
+                # no resting order, bounded slippage. is_ask is the INVERSE of is_buy.
+                _tx, resp, err = await signer.create_order(
+                    market_index=mkt, client_order_index=coid,
+                    base_amount=base_amount, price=price, is_ask=(not is_buy),
+                    order_type=signer.ORDER_TYPE_LIMIT,
+                    time_in_force=signer.ORDER_TIME_IN_FORCE_IMMEDIATE_OR_CANCEL,
+                    order_expiry=signer.DEFAULT_IOC_EXPIRY,
+                    reduce_only=reduce_only, trigger_price=0,
+                    nonce=nonce, api_key_index=api_key_index)
+                if err is not None or resp is None or getattr(resp, "code", None) != 200:
+                    return {"ok": False, "filled": False, "avg_px": None, "sz": 0.0, "oid": coid}
+                # The ack carries NO fill; confirm via a follow-up authed query. Wait for
+                # the predicted execution time first. predicted_execution_time_ms is an
+                # ABSOLUTE epoch-ms timestamp, NOT a duration (live-caught: feeding it
+                # straight to sleep()/1000 slept ~56 YEARS and hung the bot after every
+                # order). Take the remaining time-to-execution, clamped to [0.25s, 3s] so
+                # a stale/garbage value can never stall the fill query.
+                wait_s = (getattr(resp, "predicted_execution_time_ms", 0) - time.time() * 1000) / 1000.0
+                await asyncio.sleep(min(max(wait_s, 0.25), 3.0))
+                avg_px, filled_sz, oid = await self._fill_status(signer, coid)
+                return {"ok": True, "filled": filled_sz > 0, "avg_px": avg_px,
+                        "sz": filled_sz if filled_sz > 0 else sz,
+                        "oid": oid if oid is not None else coid}
+            finally:
+                await signer.close()
         return asyncio.run(run())
 
-    async def _fill_status(self, coid: int):
-        signer = self._signer
-        auth, _ = signer.create_auth_token_with_expiry(api_key_index=API_KEY_INDEX)
+    async def _fill_status(self, signer, coid: int):
+        auth, _ = signer.create_auth_token_with_expiry(api_key_index=self._api_key_index)
         oa = lighter.OrderApi(signer.api_client)
         res = await oa.account_inactive_orders(
             authorization=auth, account_index=self._account_index,
@@ -163,20 +181,16 @@ class LighterLiveClient:
 
     def cancel(self, coin, oid) -> dict:
         mkt = self._market(coin)
-        signer = self._get_signer()
 
         async def run():
-            api_key_index, nonce = signer.nonce_manager.next_nonce(API_KEY_INDEX)
-            _tx, resp, err = await signer.cancel_order(
-                market_index=mkt, order_index=oid,
-                nonce=nonce, api_key_index=api_key_index)
-            return {"ok": err is None and resp is not None
-                    and getattr(resp, "code", None) == 200, "oid": oid}
-        return asyncio.run(run())
-
-    def aclose(self):
-        if self._signer is not None:
+            signer = await self._open_signer()
             try:
-                asyncio.run(self._signer.close())
-            except Exception:
-                pass
+                api_key_index, nonce = signer.nonce_manager.next_nonce(self._api_key_index)
+                _tx, resp, err = await signer.cancel_order(
+                    market_index=mkt, order_index=oid,
+                    nonce=nonce, api_key_index=api_key_index)
+                return {"ok": err is None and resp is not None
+                        and getattr(resp, "code", None) == 200, "oid": oid}
+            finally:
+                await signer.close()
+        return asyncio.run(run())

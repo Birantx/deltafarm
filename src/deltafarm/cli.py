@@ -126,7 +126,8 @@ def build_lighter_client(cfg: Config):
         host=cfg.lighter_url, market_index=cfg.lighter_market_index,
         account_index=cfg.lighter_account_index, api_key=cfg.lighter_api_key,
         size_decimals=cfg.lighter_size_decimals,
-        price_decimals=cfg.lighter_price_decimals, coin=cfg.pair_coin)
+        price_decimals=cfg.lighter_price_decimals, coin=cfg.pair_coin,
+        api_key_index=cfg.lighter_api_key_index)
 
 
 def _hedge_adapter(cfg: Config, paper: bool = False):

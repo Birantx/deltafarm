@@ -70,3 +70,13 @@ def test_hl_perp_leverage_out_of_range_raises():
     for bad in ("0", "11", "-1"):
         with pytest.raises(ConfigError, match="HL_PERP_LEVERAGE"):
             Config.from_env({**BASE, "HL_PERP_LEVERAGE": bad})
+
+
+def test_lighter_api_key_index_defaults_to_zero():
+    # Default slot 0; the actual slot is account-specific and must be set per env.
+    assert Config.from_env(BASE).lighter_api_key_index == 0
+
+
+def test_lighter_api_key_index_parsed_when_set():
+    # Live-caught: this account's signing key is registered at slot 4, not 0.
+    assert Config.from_env({**BASE, "LIGHTER_API_KEY_INDEX": "4"}).lighter_api_key_index == 4
