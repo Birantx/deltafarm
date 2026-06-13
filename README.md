@@ -11,7 +11,7 @@ funding (and accrues points/volume on your own account).
 > offline; and a terminal **dashboard** now renders positions, net delta, funding,
 > and builder-fee accrued from live (or paper) state plus the local event log. The
 > two remaining live milestones are the HL mainnet rails proof and the cross-venue
-> walk against Lighter's real book. This is working, tested software (149 tests) —
+> walk against Lighter's real book. This is working, tested software (164 tests) —
 > not investment advice and not a yield guarantee.
 
 ## Cross-venue hedge (Week 3)
