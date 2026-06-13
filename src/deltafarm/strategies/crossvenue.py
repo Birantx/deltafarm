@@ -12,7 +12,7 @@ from .economics import cross_funding_edge_ok
 
 
 class CrossVenueStrategy:
-    """Cross-venue delta-neutral funding/points farm (Wk3).
+    """Cross-venue delta-neutral funding/points farm.
 
     Holds opposite perp legs on Hyperliquid and a hedge venue so net price
     delta ≈ 0 while the pair harvests the funding SPREAD and farms points on

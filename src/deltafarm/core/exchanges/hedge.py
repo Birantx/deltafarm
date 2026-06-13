@@ -8,7 +8,7 @@ from .base import OrderResult, Position, BookQuote, BookUnavailable  # noqa: F40
 
 class HedgeAdapter(ABC):
     """Perp-only venue interface for the hedge leg of a cross-venue
-    delta-neutral pair (Wk3).
+    delta-neutral pair.
 
     Deliberately SMALLER than `ExchangeAdapter`:
     - **no builder code** — only the Hyperliquid leg is monetized, so a hedge

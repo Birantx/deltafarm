@@ -32,7 +32,7 @@ class BookUnavailable(Exception):
 
 
 class ExchangeAdapter(ABC):
-    """Uniform venue interface. Week-1: Hyperliquid only."""
+    """Uniform venue interface. Single-venue default is Hyperliquid."""
 
     @abstractmethod
     def mid(self, coin: str) -> float:

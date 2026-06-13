@@ -34,7 +34,7 @@ class Config:
     max_spread_bps: float = 50.0      # refuse entry if book spread wider (bad-fill guard)
     slippage_bps: float = 5.0         # marketable buffer BEYOND the far touch
     poll_interval_secs: float = 60.0  # monitor loop cadence
-    # --- Cross-venue (Wk3) — all optional; absent ⇒ single-venue unchanged. ---
+    # --- Cross-venue — all optional; absent ⇒ single-venue unchanged. ---
     hedge_venue: str | None = None       # e.g. "lighter"
     hedge_taker_bps: float = 2.0         # hedge-venue taker fee per side (no builder)
     size_jitter_frac: float = 0.0        # ± fraction for points-safety size jitter

@@ -1,4 +1,4 @@
-"""Week-1 RAILS PROOF: place ONE real HYPE perp short with the builder code
+"""RAILS PROOF (testnet): place ONE real HYPE perp short with the builder code
 attached (adapter invariant), confirm the fill, and confirm the builder fee
 accrues on-chain to the dedicated builder wallet.
 

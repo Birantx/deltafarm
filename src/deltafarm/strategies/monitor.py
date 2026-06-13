@@ -21,7 +21,7 @@ def monitor_step(funding_hourly: float, delta_usd: float,
     """One decision: exit if the short perp would START paying (funding turned
     NEGATIVE), alert on a delta breach, else hold. Exactly-zero funding is flat
     carry, not a loss — we hold (testnet funding is frequently 0.0, so a `<= 0`
-    rule would falsely exit on the first poll). (Rebalance on ALERT is Wk3.)"""
+    rule would falsely exit on the first poll). (Rebalance on ALERT is future.)"""
     if funding_hourly < 0:
         return Action.EXIT
     if abs(delta_usd) > delta_tolerance_usd:

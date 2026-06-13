@@ -108,23 +108,23 @@ def build_lighter_client(cfg: Config):
     The SDK is ASYNC; this wraps each call in asyncio.run to satisfy the sync
     `LighterAdapter` client contract. The response-field extractions tagged
     `LIVE-VALIDATE` are confirmed on the first cross-venue walk against the live
-    book — the same way the HL adapter's mappings were validated in Wk1/Wk2.
+    book — the same way the HL adapter's mappings were validated live.
     Until that walk runs, treat fills as unconfirmed.
     """
     raise SystemExit(
         "Lighter live client is the cross-venue-walk step (next user-gated "
         "milestone). See the 'Cross-venue hedge' section of the README: "
         "install lighter-sdk and finalize build_lighter_client's response "
-        "mappings against the live book, then re-run with --cross. Today's "
-        "deliverable is the tested adapter + paper rig (pytest) and the HL "
-        "mainnet rails milestone (Fri 2026-06-13).")
+        "mappings against the live book, then re-run with --cross. The "
+        "single-venue HL loop is already live on mainnet; this is the "
+        "cross-venue extension.")
 
 
 def _hedge_adapter(cfg: Config, paper: bool = False):
     if cfg.hedge_venue != "lighter":
         raise SystemExit(
             f"unsupported HEDGE_VENUE={cfg.hedge_venue!r}; only 'lighter' is "
-            f"wired (Wk3 venue decision). Set HEDGE_VENUE=lighter.")
+            f"wired (venue decision). Set HEDGE_VENUE=lighter.")
     client = build_lighter_client(cfg)
     live = LighterAdapter(client, cfg.lighter_size_decimals,
                           cfg.lighter_price_decimals)
@@ -287,7 +287,7 @@ def main() -> None:
                    help="dry-run: live data, simulated orders, places NOTHING")
     p.add_argument("--cross", action="store_true",
                    help="cross-venue: HL perp (builder) hedged on the hedge "
-                        "venue (Wk3). Requires HEDGE_VENUE configured.")
+                        "venue. Requires HEDGE_VENUE configured.")
     p.add_argument("--iters", type=int, default=None,
                    help="monitor: stop after N polls (default: run forever)")
     p.add_argument("--watch", action="store_true",

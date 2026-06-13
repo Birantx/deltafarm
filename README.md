@@ -5,17 +5,18 @@ A **non-custodial, deterministic** delta-neutral funding/points farming bot for
 pair so your net price exposure stays ~flat while the short perp leg collects
 funding (and accrues points/volume on your own account).
 
-> **Status: live on Hyperliquid mainnet.** The single-venue (long spot / short
-> perp) loop is hardened and running on mainnet — the delta-neutral pair fills,
-> the short leg holds 1x isolated, and the builder fee accrues on-chain to the
-> builder wallet (queryable via referral state). The cross-venue stack (hedge
-> adapter, paper rig, strategy, monitor) is built and unit/paper-tested offline;
-> a terminal **dashboard** renders positions, net delta, funding, and builder-fee
-> from live (or paper) state plus the local event log. The remaining live
-> milestone is the cross-venue walk against Lighter's real book. This is working,
-> tested software (166 tests) — not investment advice and not a yield guarantee.
+> **Status: tested, and run live on Hyperliquid mainnet.** The single-venue (long
+> spot / short perp) loop is built, hardened, and tested — 166 tests; the perp leg
+> always carries the builder code, and the short is set 1x isolated then read back
+> after entry (all verifiable here with `pytest`). It has been run live on mainnet:
+> the delta-neutral pair filled and the builder fee accrued on-chain to a dedicated
+> builder wallet. That live receipt lives **on-chain** (Hyperliquid referral state),
+> not in this repo. The cross-venue stack (hedge adapter, paper rig, strategy,
+> monitor) is built and paper-tested offline; the remaining live milestone is the
+> cross-venue walk against Lighter's real book. Working, tested software — not
+> investment advice and not a yield guarantee.
 
-## Cross-venue hedge (Week 3)
+## Cross-venue hedge
 
 The cross-venue strategy holds **opposite perp legs on two venues** so net price
 delta ≈ 0 while the pair harvests the funding **spread** (short the
@@ -42,8 +43,8 @@ deltafarm flatten --cross          # close both legs
 ```
 
 > The live Lighter client (`build_lighter_client`) is finalized + validated
-> during the cross-venue walk — the same way the HL adapter was validated in the
-> Week-1/2 live milestones. Until then the cross commands run fully in tests and
+> during the cross-venue walk — the same way the HL adapter was validated against
+> the live Hyperliquid book. Until then the cross commands run fully in tests and
 > paper logic; `--cross` against the live venue directs you to that walk step.
 
 ## Dashboard
@@ -62,7 +63,7 @@ deltafarm dashboard --cross         # cross-venue view (HL + hedge legs)
 
 ```text
 +---------------------------------------------------------------+
-| deltafarm - live dashboard                    testnet | paper |
+| deltafarm - live dashboard                    mainnet | live  |
 +---------------------------------------------------------------+
 | POSITIONS (HYPE)                                              |
 |   HL perp      -0.2511 HYPE  @ $2,000.00      -$502.20        |
@@ -130,7 +131,7 @@ Two keys, clearly separated:
 ## Builder fee — stated plainly
 
 deltafarm attaches a **builder code** to every Hyperliquid perp order. The
-declared builder fee is **0.02–0.03%** (configurable, `BUILDER_FEE_TENTHS_BP`,
+declared builder fee defaults to **0.02%** (configurable via `BUILDER_FEE_TENTHS_BP`,
 hard-capped at the protocol perp ceiling of 0.10%). This fee is shown to you in
 plain config and is part of the round-trip cost the edge gate must clear before
 any entry — it is never hidden from the economics.
@@ -224,7 +225,7 @@ for a tighter book, or raise the cap deliberately if you understand the cost.
 
 The Hyperliquid builder-code requirement is **≥100 USDC of held perps account
 value** — a *threshold that stays in your account*, not a burned fee. The same
-~$100 both satisfies registration and margins a tiny week-1 pair. Use the
+~$100 both satisfies registration and margins a tiny starter pair. Use the
 **standard** account abstraction mode.
 
 ## Points-program sybil disclaimer

@@ -2,6 +2,9 @@
 name = "deltafarm"
 version = "0.0.1"
 description = "Non-custodial delta-neutral funding/points farming bot for Hyperliquid"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Birantx" }]
 requires-python = ">=3.11"
 dependencies = [
     "hyperliquid-python-sdk>=0.9.0",
@@ -14,6 +17,10 @@ dev = ["pytest>=8.0", "pytest-cov>=5.0"]
 
 [project.scripts]
 deltafarm = "deltafarm.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Birantx/deltafarm"
+Repository = "https://github.com/Birantx/deltafarm"
 
 [build-system]
 requires = ["setuptools>=68"]

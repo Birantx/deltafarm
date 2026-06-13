@@ -27,7 +27,7 @@ def funding_edge_ok(funding_hourly: float, hold_hours: float, notional: float,
     return revenue > cost
 
 
-# --- Cross-venue (Wk3): short the higher-funding venue, long the other. -------
+# --- Cross-venue: short the higher-funding venue, long the other. -------------
 # You RECEIVE funding on the short leg and PAY it on the long leg; net edge is
 # the funding SPREAD. The builder code sits on the HL leg only, so its fee is
 # counted once regardless of which venue is the short side.

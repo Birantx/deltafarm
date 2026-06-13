@@ -32,7 +32,7 @@ def _parse_ack(ack: dict) -> OrderResult:
 
 
 class LighterAdapter(HedgeAdapter):
-    """Hedge-leg adapter for Lighter (the chosen Wk3 venue).
+    """Hedge-leg adapter for Lighter (the chosen hedge venue).
 
     Perp-only and **carries no builder code** — Lighter is the neutralizer, only
     the Hyperliquid leg is monetized. Adds the rails behavior on top of an
