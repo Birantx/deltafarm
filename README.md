@@ -5,14 +5,15 @@ A **non-custodial, deterministic** delta-neutral funding/points farming bot for
 pair so your net price exposure stays ~flat while the short perp leg collects
 funding (and accrues points/volume on your own account).
 
-> **Status: Week-4 — dashboard + accounting + docs shipped.** The single-venue
-> (Hyperliquid: long spot / short perp) loop is hardened; the cross-venue stack
-> (hedge adapter, paper rig, strategy, monitor) is built and unit/paper-tested
-> offline; and a terminal **dashboard** now renders positions, net delta, funding,
-> and builder-fee accrued from live (or paper) state plus the local event log. The
-> two remaining live milestones are the HL mainnet rails proof and the cross-venue
-> walk against Lighter's real book. This is working, tested software (164 tests) —
-> not investment advice and not a yield guarantee.
+> **Status: live on Hyperliquid mainnet.** The single-venue (long spot / short
+> perp) loop is hardened and running on mainnet — the delta-neutral pair fills,
+> the short leg holds 1x isolated, and the builder fee accrues on-chain to the
+> builder wallet (queryable via referral state). The cross-venue stack (hedge
+> adapter, paper rig, strategy, monitor) is built and unit/paper-tested offline;
+> a terminal **dashboard** renders positions, net delta, funding, and builder-fee
+> from live (or paper) state plus the local event log. The remaining live
+> milestone is the cross-venue walk against Lighter's real book. This is working,
+> tested software (166 tests) — not investment advice and not a yield guarantee.
 
 ## Cross-venue hedge (Week 3)
 
