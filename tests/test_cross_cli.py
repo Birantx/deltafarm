@@ -51,11 +51,14 @@ def test_cross_strategy_factory_wires_params_from_cfg():
     assert s.builder_fee_tenths_bp == 20
 
 
-def test_live_lighter_client_directs_to_walk_step_until_wired():
+def test_build_lighter_client_requires_lighter_connection_config():
+    # The cross-venue walk is now wired: build_lighter_client constructs the live
+    # client when fully configured. With HEDGE_VENUE set but the LIGHTER_* connection
+    # unset, it must fail fast with a clear message, not a half-configured client.
     cfg = Config.from_env(_base_env(HEDGE_VENUE="lighter"))
     with pytest.raises(SystemExit) as e:
         build_lighter_client(cfg)
-    assert "cross-venue-walk" in str(e.value)
+    assert "not configured" in str(e.value).lower()
 
 
 def test_hedge_adapter_rejects_unknown_venue():

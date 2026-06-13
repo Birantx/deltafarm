@@ -105,19 +105,28 @@ def build_lighter_client(cfg: Config):
     (`pip install lighter-sdk`, elliottech/lighter-python). Imported lazily so
     the rest of the CLI and the whole test suite run with no SDK installed.
 
-    The SDK is ASYNC; this wraps each call in asyncio.run to satisfy the sync
-    `LighterAdapter` client contract. The response-field extractions tagged
-    `LIVE-VALIDATE` are confirmed on the first cross-venue walk against the live
-    book — the same way the HL adapter's mappings were validated live.
-    Until that walk runs, treat fills as unconfirmed.
+    Reads (book/funding/positions) are public HTTP, validated live against the
+    mainnet book; the signed order path is built lazily on first order (so the
+    paper/read path needs neither the key nor the native signer) and is the
+    LIVE-VALIDATE seam confirmed on the first tiny live cross pair — the same way
+    the HL adapter's mappings were validated.
     """
-    raise SystemExit(
-        "Lighter live client is the cross-venue-walk step (next user-gated "
-        "milestone). See the 'Cross-venue hedge' section of the README: "
-        "install lighter-sdk and finalize build_lighter_client's response "
-        "mappings against the live book, then re-run with --cross. The "
-        "single-venue HL loop is already live on mainnet; this is the "
-        "cross-venue extension.")
+    if (cfg.lighter_url is None or cfg.lighter_market_index is None
+            or cfg.lighter_account_index is None):
+        raise SystemExit(
+            "Lighter not configured: set LIGHTER_URL, LIGHTER_MARKET_INDEX, and "
+            "LIGHTER_ACCOUNT_INDEX (see .env.example) to use --cross.")
+    try:
+        from .core.exchanges.lighter_client import LighterLiveClient
+    except ImportError as e:
+        raise SystemExit(
+            "lighter-sdk not installed — run `pip install lighter-sdk` to use "
+            f"--cross with HEDGE_VENUE=lighter. ({e})")
+    return LighterLiveClient(
+        host=cfg.lighter_url, market_index=cfg.lighter_market_index,
+        account_index=cfg.lighter_account_index, api_key=cfg.lighter_api_key,
+        size_decimals=cfg.lighter_size_decimals,
+        price_decimals=cfg.lighter_price_decimals, coin=cfg.pair_coin)
 
 
 def _hedge_adapter(cfg: Config, paper: bool = False):
