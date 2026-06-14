@@ -6,15 +6,16 @@ pair so your net price exposure stays ~flat while the short perp leg collects
 funding (and accrues points/volume on your own account).
 
 > **Status: tested, and run live on Hyperliquid mainnet.** The single-venue (long
-> spot / short perp) loop is built, hardened, and tested — 166 tests; the perp leg
+> spot / short perp) loop is built, hardened, and tested — 182 tests; the perp leg
 > always carries the builder code, and the short is set 1x isolated then read back
 > after entry (all verifiable here with `pytest`). It has been run live on mainnet:
 > the delta-neutral pair filled and the builder fee accrued on-chain to a dedicated
 > builder wallet. That live receipt lives **on-chain** (Hyperliquid referral state),
-> not in this repo. The cross-venue stack (hedge adapter, paper rig, strategy,
-> monitor) is built and paper-tested offline; the remaining live milestone is the
-> cross-venue walk against Lighter's real book. Working, tested software — not
-> investment advice and not a yield guarantee.
+> not in this repo. The cross-venue rail (HL leg + Lighter hedge) has also been
+> proven live end-to-end — a delta-neutral pair opened on both venues, verified
+> net-flat from raw on-chain positions, then flattened. Those live receipts live
+> on-chain (HL referral state + venue positions), not in this repo. Working,
+> tested software — not investment advice and not a yield guarantee.
 
 ## Verify the live run
 
@@ -57,10 +58,13 @@ deltafarm monitor --cross --iters 10
 deltafarm flatten --cross          # close both legs
 ```
 
-> The live Lighter client (`build_lighter_client`) is finalized + validated
-> during the cross-venue walk — the same way the HL adapter was validated against
-> the live Hyperliquid book. Until then the cross commands run fully in tests and
-> paper logic; `--cross` against the live venue directs you to that walk step.
+> The live Lighter client (`build_lighter_client`) is wired over the official
+> Lighter Python SDK and validated against the live Lighter book — the same way
+> the HL adapter was validated against the live Hyperliquid book. A live
+> cross-venue pair has been opened, verified delta-neutral from raw positions on
+> both venues, and flattened. Leg-fill detection polls to a terminal status and
+> falls back to authoritative on-chain positions, so endpoint lag can't trigger a
+> false leg-failure unwind.
 
 ## Dashboard
 
@@ -136,20 +140,26 @@ in a `.env` file (which is gitignored and never tracked). There is no server, no
 hosted wallet, and no LLM with wallet authority — the strategy is fully
 deterministic code you can read.
 
-Two keys, clearly separated:
+Two keys, separated by design:
 
-- `HL_AGENT_KEY` — an API/agent wallet that signs orders. This is **not** your
-  main wallet.
+- `HL_AGENT_KEY` — the key that signs orders. The architecture splits this from
+  your main wallet so a dedicated limited HL agent/API wallet can sign day-to-day
+  runs. **Current state, stated plainly:** the dedicated agent wallet is the next
+  hardening step and is **not yet wired** — today `HL_AGENT_KEY` is the main wallet.
+  The agent/main split is tracked on the public roadmap and lands before any
+  unattended or scaled run.
 - `HL_MAIN_KEY` — your main wallet key, used **only once** by
   `deltafarm approve-builder`. Leave it unset for all normal runs.
 
 ## Builder fee — stated plainly
 
 deltafarm attaches a **builder code** to every Hyperliquid perp order. The
-declared builder fee defaults to **0.02%** (configurable via `BUILDER_FEE_TENTHS_BP`,
-hard-capped at the protocol perp ceiling of 0.10%). This fee is shown to you in
-plain config and is part of the round-trip cost the edge gate must clear before
-any entry — it is never hidden from the economics.
+declared builder fee defaults to **0.02%** (configurable via `BUILDER_FEE_TENTHS_BP`),
+and **our code refuses to set any builder fee above 0.10%** (`BUILDER_FEE_CAP_TENTHS_BP`
+in `config.py` — a self-imposed cap, not a platform limit). The fee applies to the
+**Hyperliquid perp leg only**; the hedge/Lighter leg carries no builder code and no
+builder fee. This fee is shown to you in plain config and is part of the round-trip
+cost the edge gate must clear before any entry — it is never hidden from the economics.
 
 The builder fee accrues on-chain to the builder address. We describe this only as
 **"the fee rail is live and on-chain verifiable."** We make no claim that it is
