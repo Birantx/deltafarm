@@ -18,6 +18,15 @@ def approve_builder(exchange, builder_address: str,
         builder_address.lower(), _max_fee_rate_str(builder_fee_tenths_bp))
 
 
+def approve_agent(exchange, name: str = "deltafarm") -> tuple[dict, str]:
+    """Approve a dedicated, limited agent (API) wallet. `exchange` MUST be built
+    from the MAIN wallet key (the approveAgent action is signed by the account
+    owner), never the agent key. The SDK GENERATES the agent keypair and returns
+    (response, agent_private_key) — paste that key into HL_AGENT_KEY, then UNSET
+    HL_MAIN_KEY. A *named* agent: re-approving the same name cleanly replaces it."""
+    return exchange.approve_agent(name=name)
+
+
 import argparse
 import os
 import random
@@ -288,8 +297,9 @@ def main() -> None:
     # Parse args BEFORE touching config so `--help` and usage errors work
     # without a fully-populated .env.
     p = argparse.ArgumentParser(prog="deltafarm")
-    p.add_argument("cmd", choices=["approve-builder", "run", "status",
-                                   "flatten", "monitor", "pnl", "dashboard"])
+    p.add_argument("cmd", choices=["approve-builder", "approve-agent", "run",
+                                   "status", "flatten", "monitor", "pnl",
+                                   "dashboard"])
     p.add_argument("--force", action="store_true",
                    help="run: bypass the funding-edge gate (rails proof only; "
                         "caps + leg unwind still apply)")
@@ -314,6 +324,19 @@ def main() -> None:
         exch = Exchange(main_wallet, _url(cfg.network))
         print(approve_builder(exch, cfg.builder_address,
                               cfg.builder_fee_tenths_bp))
+        return
+
+    if args.cmd == "approve-agent":
+        if not cfg.main_key:
+            raise SystemExit("set HL_MAIN_KEY (main wallet) for approve-agent")
+        main_wallet = eth_account.Account.from_key(cfg.main_key)
+        exch = Exchange(main_wallet, _url(cfg.network))  # no account_address: master signs for itself
+        resp, agent_key = approve_agent(exch, name="deltafarm")
+        print(resp)
+        print("\nAGENT APPROVED. Replace HL_AGENT_KEY in .env with the line "
+              "below, then UNSET HL_MAIN_KEY. Do not paste this key anywhere "
+              "else; clear your terminal scrollback afterward:")
+        print(f"HL_AGENT_KEY={agent_key}")
         return
 
     if args.cmd == "dashboard":
