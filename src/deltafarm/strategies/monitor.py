@@ -33,17 +33,23 @@ def run_monitor(strategy, adapter, coin: str, delta_tolerance_usd: float,
                 poll_interval_secs: float,
                 on_event: Callable[[dict], None],
                 sleep: Callable[[float], None] = time.sleep,
-                max_iters: int | None = None) -> Action:
+                max_iters: int | None = None,
+                spot_coin: str | None = None) -> Action:
     """Poll funding + delta; act on the decision. Survives transient API errors
     (logs `monitor_error`, keeps looping — halt-and-alert without crashing).
-    Returns the terminal Action (EXIT) or HOLD if `max_iters` is exhausted."""
+    Returns the terminal Action (EXIT) or HOLD if `max_iters` is exhausted.
+
+    `coin` keys the perp leg (funding/position/mid); `spot_coin` keys the spot
+    balance — they differ for the Unit-bridged markets (perp ETH ↔ spot UETH).
+    None ⇒ default to `coin` (HYPE path unchanged)."""
+    spot_coin = spot_coin or coin
     i = 0
     while max_iters is None or i < max_iters:
         try:
             funding = adapter.funding(coin)
             perp = [p for p in adapter.perp_positions() if p.coin == coin]
             szi = perp[0].szi if perp else 0.0
-            bal = adapter.spot_balance(coin)
+            bal = adapter.spot_balance(spot_coin)
             mid = adapter.mid(coin)
             delta = net_delta_usd(szi, bal, mid)
             action = monitor_step(funding, delta, delta_tolerance_usd)

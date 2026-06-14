@@ -24,9 +24,15 @@ class BasisStrategy:
                  expected_hold_hours: float, taker_fee_bps: float,
                  builder_fee_tenths_bp: int, max_order_usd: float,
                  max_notional_usd: float, slippage_bps: float = 5.0,
-                 max_spread_bps: float = 50.0, leverage: int = 1):
+                 max_spread_bps: float = 50.0, leverage: int = 1,
+                 spot_coin: str | None = None):
         self.a = adapter
         self.coin = coin
+        # The perp leg keys on `coin` (book/funding/leverage); the spot leg keys
+        # on `spot_coin`. They're the same for HYPE (perp name == spot name) but
+        # differ for the Unit-bridged markets — perp ETH ↔ spot UETH/USDC. None
+        # ⇒ default to the perp coin (HYPE path unchanged).
+        self.spot_coin = spot_coin or coin
         self.size_usd = size_usd
         self.hold_hours = expected_hold_hours
         self.taker_fee_bps = taker_fee_bps
@@ -38,7 +44,7 @@ class BasisStrategy:
         self.leverage = leverage
 
     def _spot_symbol(self) -> str:
-        return f"{self.coin}/USDC"
+        return f"{self.spot_coin}/USDC"
 
     def enter(self, force: bool = False) -> None:
         """Open the basis pair. `force=True` bypasses ONLY the funding-edge
@@ -120,7 +126,7 @@ class BasisStrategy:
             results.append(self.a.place_perp_order(
                 self.coin, is_buy=is_buy, sz=abs(pos.szi),
                 limit_px=px, reduce_only=True))
-        bal = self.a.spot_balance(self.coin)
+        bal = self.a.spot_balance(self.spot_coin)
         if bal > 0:
             px = marketable_limit_px(False, self.a.spot_book(self._spot_symbol()),
                                      self.slippage_bps)

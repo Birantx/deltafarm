@@ -103,6 +103,25 @@ def test_run_monitor_survives_exit_raising():
     assert any(e["kind"] == "exit_error" for e in events)   # logged, didn't crash
 
 
+def test_run_monitor_reads_spot_balance_by_spot_coin():
+    # ETH perp / UETH spot: the delta check must read the UETH balance. With the
+    # bug it reads spot_balance("ETH")=0 → delta ≈ -$30 → ALERT; with the fix it
+    # reads 0.0179 UETH → delta ≈ 0 → HOLD.
+    a = FakeAdapter(mid_px=1674.0, funding_hourly=5e-5, spread_bps=10)
+    a._positions = [Position("ETH", szi=-0.0179, entry_px=1674.0)]
+    a._spot = {"UETH": 0.0179}
+    s = BasisStrategy(a, coin="ETH", spot_coin="UETH", size_usd=30,
+                      expected_hold_hours=48, taker_fee_bps=2.5,
+                      builder_fee_tenths_bp=20, max_order_usd=120,
+                      max_notional_usd=120)
+    events = []
+    run_monitor(s, a, coin="ETH", spot_coin="UETH", delta_tolerance_usd=5.0,
+                poll_interval_secs=0, on_event=events.append,
+                sleep=lambda s: None, max_iters=1)
+    mon = [e for e in events if e["kind"] == "monitor"][0]
+    assert mon["action"] == "hold"
+
+
 def test_exit_closes_both_legs_crossing_book():
     a = FakeAdapter(mid_px=2000.0, spread_bps=10)
     a._positions = [Position("ETH", szi=-0.03, entry_px=2000.0)]

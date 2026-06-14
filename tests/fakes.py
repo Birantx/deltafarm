@@ -55,7 +55,12 @@ class FakeAdapter(ExchangeAdapter):
     def place_spot_order(self, coin, is_buy, sz, limit_px):
         self.spot_orders.append(dict(coin=coin, is_buy=is_buy, sz=sz,
                                      limit_px=limit_px))
-        self._spot[coin] = self._spot.get(coin, 0.0) + (sz if is_buy else -sz)
+        # Balance is keyed by the BASE token, not the full pair — exactly like
+        # PaperAdapter (paper.py) and the live spot_user_state. Keying by the
+        # full "UETH/USDC" here would never match a spot_balance("UETH") read, so
+        # a round-trip exit test would sell nothing regardless of the fix.
+        base = coin.split("/")[0]
+        self._spot[base] = self._spot.get(base, 0.0) + (sz if is_buy else -sz)
         return OrderResult(ok=True, filled=True, avg_px=limit_px, sz=sz,
                            oid=2, raw={})
 

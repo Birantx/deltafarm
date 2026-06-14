@@ -1,6 +1,6 @@
 import pytest
 from tests.fakes import FakeAdapter
-from deltafarm.core.exchanges.base import BookQuote
+from deltafarm.core.exchanges.base import BookQuote, Position
 from deltafarm.core.execution.marketable import SpreadTooWide
 from deltafarm.strategies.basis import BasisStrategy, EdgeTooThin, LegFailure
 
@@ -101,3 +101,51 @@ def test_enter_defaults_to_1x_leverage():
     a = FakeAdapter(mid_px=2000.0, funding_hourly=0.00005)
     make_strategy(a).enter()
     assert a.leverage_calls[-1]["leverage"] == 1
+
+
+# --- spot-coin separation (ETH perp ↔ UETH spot, the Unit-bridged case) -------
+
+def test_spot_coin_defaults_to_perp_coin():
+    # No spot_coin given ⇒ spot pair built from the perp coin (HYPE path).
+    a = FakeAdapter(mid_px=60.0, funding_hourly=0.00005)
+    s = make_strategy(a, coin="HYPE")
+    assert s._spot_symbol() == "HYPE/USDC"
+    s.enter()
+    assert a.spot_orders[-1]["coin"] == "HYPE/USDC"
+
+
+def test_enter_uses_spot_token_pair_and_perp_coin():
+    # spot leg keyed by the bridged token (UETH/USDC); perp leg + leverage by ETH.
+    a = FakeAdapter(mid_px=1674.0, spot_mid_px=1673.0, funding_hourly=0.00005)
+    s = make_strategy(a, coin="ETH", spot_coin="UETH")
+    assert s._spot_symbol() == "UETH/USDC"
+    s.enter()
+    assert a.spot_orders[-1]["coin"] == "UETH/USDC"
+    assert a.perp_orders[-1]["coin"] == "ETH"
+    assert a.leverage_calls[-1]["coin"] == "ETH"
+
+
+def test_exit_sells_spot_token_not_perp_coin():
+    # THE BUG: exit must query the UETH balance and sell it. On the OLD code
+    # (spot_balance("ETH")) this returns 0 → sells nothing → naked long UETH.
+    a = FakeAdapter(mid_px=1674.0, spot_mid_px=1673.0, spread_bps=10)
+    a._positions = [Position("ETH", szi=-0.0179, entry_px=1674.0)]
+    a._spot = {"UETH": 0.0179}          # the held token is UETH, NOT ETH
+    s = make_strategy(a, coin="ETH", spot_coin="UETH")
+    s.exit()
+    assert a.spot_orders[-1]["coin"] == "UETH/USDC"
+    assert a.spot_orders[-1]["is_buy"] is False
+    assert a.spot_orders[-1]["sz"] == 0.0179
+
+
+def test_enter_then_exit_round_trips_the_spot_token():
+    # Full round trip on UETH. Proves the fake keys spot balance by the BASE
+    # token (rig fix): without it, enter's balance is stored under "UETH/USDC"
+    # and spot_balance("UETH") reads 0 → exit sells nothing (fake-green).
+    a = FakeAdapter(mid_px=1674.0, spot_mid_px=1673.0, funding_hourly=0.00005)
+    s = make_strategy(a, coin="ETH", spot_coin="UETH")
+    s.enter()
+    assert a.spot_balance("UETH") > 0          # held under the bare token
+    s.exit()
+    assert a.spot_orders[-1]["is_buy"] is False
+    assert a.spot_balance("UETH") == 0         # flat after the round trip

@@ -83,7 +83,8 @@ def _strategy(adapter, cfg: Config) -> BasisStrategy:
                          cfg.expected_hold_hours, cfg.taker_fee_bps,
                          cfg.builder_fee_tenths_bp, cfg.max_order_usd,
                          cfg.max_notional_usd, cfg.slippage_bps,
-                         cfg.max_spread_bps, leverage=cfg.hl_perp_leverage)
+                         cfg.max_spread_bps, leverage=cfg.hl_perp_leverage,
+                         spot_coin=cfg.spot_coin)
 
 
 def _verify_perp_leverage(adapter, cfg: Config, paper: bool) -> None:
@@ -253,9 +254,11 @@ def _build_snapshot(cfg: Config, args) -> DashboardSnapshot:
     else:
         a = _adapter(cfg, paper=args.paper)
         perp_mid = a.mid(coin)
-        spot_mid = a.spot_mid(f"{coin}/USDC")
-        legs = legs_single(a.perp_positions(), a.spot_balance(coin), coin,
-                           perp_mid, spot_mid)
+        # Spot data keys on spot_coin (UETH/USDC for ETH); the display label
+        # stays the perp `coin` (cosmetic) in legs_single.
+        spot_mid = a.spot_mid(f"{cfg.spot_coin}/USDC")
+        legs = legs_single(a.perp_positions(), a.spot_balance(cfg.spot_coin),
+                           coin, perp_mid, spot_mid)
         funding_hl, funding_hedge = a.funding(coin), None
         realized = (None if args.paper else
                     realized_funding_usd(a.funding_history(_since_24h_ms()), coin))
@@ -273,10 +276,10 @@ def _build_snapshot(cfg: Config, args) -> DashboardSnapshot:
 def _dashboard(cfg: Config, args) -> None:
     """Terminal-style local view: positions / delta / funding / fee-accrued.
     One render by default; `--watch` refreshes every poll interval."""
-    if not args.watch:
-        print(render_dashboard(_build_snapshot(cfg, args)))
-        return
     try:
+        if not args.watch:
+            print(render_dashboard(_build_snapshot(cfg, args)))
+            return
         while True:
             snap = _build_snapshot(cfg, args)
             print("\x1b[2J\x1b[H", end="")        # clear + home (terminal refresh)
@@ -284,6 +287,12 @@ def _dashboard(cfg: Config, args) -> None:
             print(f"\n  refreshing every {cfg.poll_interval_secs:.0f}s "
                   f"- Ctrl-C to quit")
             time.sleep(cfg.poll_interval_secs)
+    except BookUnavailable as e:
+        # e.g. a SPOT_COIN fat-finger (ETH instead of UETH) means the spot pair
+        # doesn't resolve. Print the reason, not a traceback. (Read-only path —
+        # no position at risk; matches the run/flatten honesty guards.)
+        print(f"CANNOT RENDER DASHBOARD — {e}. Check SPOT_COIN and that both "
+              f"books are live ('status').")
     except KeyboardInterrupt:
         print("\ndashboard stopped.")
 
@@ -350,10 +359,10 @@ def main() -> None:
     a = _adapter(cfg, paper=args.paper)
     if args.cmd == "status":
         print("perp:", a.perp_positions())
-        print("spot:", cfg.pair_coin, a.spot_balance(cfg.pair_coin))
+        print("spot:", cfg.spot_coin, a.spot_balance(cfg.spot_coin))
     elif args.cmd == "flatten":
         try:
-            results = flatten(a, spot_coin=cfg.pair_coin)
+            results = flatten(a, spot_coin=cfg.spot_coin)
         except BookUnavailable as e:
             # e.g. closing a short needs to BUY but the book has no asks — we
             # cannot price the close. Say so honestly; do NOT pretend we're flat.
@@ -407,7 +416,8 @@ def main() -> None:
             s, a, coin=cfg.pair_coin, delta_tolerance_usd=delta_tol,
             poll_interval_secs=cfg.poll_interval_secs,
             on_event=_on_monitor_event,
-            sleep=time.sleep, max_iters=args.iters)
+            sleep=time.sleep, max_iters=args.iters,
+            spot_coin=cfg.spot_coin)
         print(f"monitor stopped: {action.value}")
     elif args.cmd == "pnl":
         # NOTE: rough estimate. Funding is the realized last-24h figure; the fee

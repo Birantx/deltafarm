@@ -23,6 +23,10 @@ class Config:
     max_notional_usd: float
     max_order_usd: float
     pair_coin: str
+    # Spot token for the long leg. Defaults to pair_coin (perp name == spot name,
+    # the HYPE case). HL lists BTC/ETH spot as the Unit-bridged UETH/UBTC, so the
+    # perp and spot names DIFFER there — set SPOT_COIN to bridge the gap.
+    spot_coin: str
     size_usd: float
     expected_hold_hours: float
     taker_fee_bps: float
@@ -82,6 +86,8 @@ class Config:
             max_notional_usd=float(req("MAX_NOTIONAL_USD")),
             max_order_usd=float(req("MAX_ORDER_USD")),
             pair_coin=req("PAIR_COIN"),
+            # Verbatim (NOT lowercased): the token name is case-sensitive on HL.
+            spot_coin=(env.get("SPOT_COIN") or req("PAIR_COIN")),
             size_usd=float(req("SIZE_USD")),
             expected_hold_hours=float(req("EXPECTED_HOLD_HOURS")),
             taker_fee_bps=float(req("TAKER_FEE_BPS")),

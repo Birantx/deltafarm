@@ -72,6 +72,25 @@ def test_hl_perp_leverage_out_of_range_raises():
             Config.from_env({**BASE, "HL_PERP_LEVERAGE": bad})
 
 
+def test_spot_coin_defaults_to_pair_coin():
+    # Unset SPOT_COIN ⇒ spot leg uses the perp coin (the HYPE path, unchanged).
+    cfg = Config.from_env(BASE)
+    assert cfg.spot_coin == cfg.pair_coin == "ETH"
+
+
+def test_spot_coin_overrides_when_set():
+    # ETH perp ↔ UETH (Unit-bridged) spot: perp coin and spot token differ.
+    cfg = Config.from_env({**BASE, "SPOT_COIN": "UETH"})
+    assert cfg.spot_coin == "UETH"
+    assert cfg.pair_coin == "ETH"   # perp coin untouched
+
+
+def test_spot_coin_preserves_case():
+    # The token name is passed through verbatim (not lowercased like addresses).
+    cfg = Config.from_env({**BASE, "SPOT_COIN": "UBTC"})
+    assert cfg.spot_coin == "UBTC"
+
+
 def test_lighter_api_key_index_defaults_to_zero():
     # Default slot 0; the actual slot is account-specific and must be set per env.
     assert Config.from_env(BASE).lighter_api_key_index == 0

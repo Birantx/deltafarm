@@ -44,7 +44,20 @@ class HyperliquidAdapter(ExchangeAdapter):
 
     def _spot_canonical(self, pair: str) -> str:
         # "HYPE/USDC" -> "@1035" (canonical name used by all_mids / universe)
-        return self._info.name_to_coin.get(pair, pair)
+        canon = self._info.name_to_coin.get(pair)
+        if canon is not None:
+            return canon
+        if "/" in pair:
+            # A human pair name HL doesn't list — almost always a SPOT_COIN
+            # misconfig (HL lists BTC/ETH spot as the Unit-bridged UBTC/UETH, so
+            # "ETH/USDC" resolves to nothing). Fail with a clear message instead
+            # of letting a bare KeyError escape deep in all_mids()/l2_snapshot()
+            # and slip past the CLI's except clause (which would crash entry and
+            # silently leave a naked leg on exit).
+            raise BookUnavailable(
+                f"spot pair '{pair}' not found on Hyperliquid; set SPOT_COIN "
+                f"correctly (e.g. UETH for ETH, UBTC for BTC)")
+        return pair
 
     def _spot_sz_decimals(self, pair: str) -> int:
         if self._spot_szdec is None:

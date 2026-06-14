@@ -39,3 +39,13 @@ def test_book_raises_on_empty_side():
     info.l2_snapshot.return_value = {"levels": [[], []]}   # halted/drained book
     with pytest.raises(BookUnavailable):
         a.book("HYPE")
+
+
+def test_spot_book_raises_clear_error_on_unlisted_pair():
+    # ETH/USDC is NOT a real HL spot pair (it's the Unit-bridged UETH/USDC). A
+    # SPOT_COIN misconfig must surface as a clear BookUnavailable, NOT a KeyError
+    # deep in l2_snapshot/all_mids that escapes the CLI's except clause (§3f).
+    a, info = _adapter()
+    info.name_to_coin = {"UETH/USDC": "@151"}   # the real listing; ETH/USDC absent
+    with pytest.raises(BookUnavailable, match="SPOT_COIN"):
+        a.spot_book("ETH/USDC")

@@ -18,6 +18,19 @@ def test_flatten_closes_short_perp_with_reduce_only_buy():
     assert all(r.filled for r in results)
 
 
+def test_flatten_sells_bridged_spot_token_not_perp_coin():
+    # ETH perp / UETH spot: flatten must read+sell the UETH balance. With the bug
+    # (spot_balance("ETH")=0) it would sell nothing and leave a naked long UETH.
+    a = FakeAdapter(mid_px=1674.0, spot_mid_px=1673.0)
+    a._positions = [Position("ETH", szi=-0.0179, entry_px=1674.0)]
+    a._spot = {"UETH": 0.0179}
+    results = flatten(a, spot_coin="UETH")
+    assert a.spot_orders[-1]["coin"] == "UETH/USDC"
+    assert a.spot_orders[-1]["is_buy"] is False
+    assert a.spot_orders[-1]["sz"] == 0.0179
+    assert len(results) == 2 and all(r.filled for r in results)
+
+
 def test_flatten_reports_unfilled_close():
     # one-sided/illiquid book -> reduce-only close cannot fill; must NOT lie
     a = FakeAdapter(mid_px=2000.0, fail_perp=True)

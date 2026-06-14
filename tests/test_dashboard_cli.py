@@ -51,6 +51,41 @@ def test_build_snapshot_single_venue(tmp_path, monkeypatch):
     assert "HYPE" in render_dashboard(snap)
 
 
+def test_build_snapshot_keys_spot_leg_on_spot_coin(tmp_path, monkeypatch):
+    # ETH perp / UETH spot: the dashboard must read the UETH balance for the spot
+    # leg. With the bug (spot_balance("ETH")=0) net delta would show ≈ -$30 (a
+    # phantom STILL EXPOSED); keyed on UETH it nets to ~0.
+    monkeypatch.setattr(cli, "LOG_PATH", str(tmp_path / "events.jsonl"))
+    cfg = cli.Config.from_env({
+        "HL_AGENT_KEY": "0x" + "1" * 64, "HL_ACCOUNT_ADDRESS": "0xabc",
+        "BUILDER_ADDRESS": "0xdef", "BUILDER_FEE_TENTHS_BP": "20",
+        "MAX_NOTIONAL_USD": "1000", "MAX_ORDER_USD": "500",
+        "PAIR_COIN": "ETH", "SPOT_COIN": "UETH", "SIZE_USD": "30",
+        "EXPECTED_HOLD_HOURS": "150", "TAKER_FEE_BPS": "4.5", "NETWORK": "testnet",
+    })
+    fake = FakeAdapter(mid_px=1674.0, spot_mid_px=1673.0, funding_hourly=0.00005)
+    fake._positions = [Position("ETH", -0.0179, 1674.0)]
+    fake._spot["UETH"] = 0.0179        # balance under the bridged token, ETH=0
+    monkeypatch.setattr(cli, "_adapter", lambda cfg, paper=False: fake)
+
+    snap = cli._build_snapshot(cfg, Namespace(paper=True, cross=False))
+    assert snap.coin == "ETH"          # perp coin is still the display label
+    assert abs(snap.net_delta_usd) < 1.0   # spot read by UETH ⇒ ~flat, not -$30
+
+
+def test_dashboard_reports_unresolved_spot_pair_cleanly(monkeypatch, capsys):
+    # A SPOT_COIN fat-finger surfaces BookUnavailable; the read-only dashboard
+    # must print the reason, not a traceback (§3f honesty, read-only path).
+    from deltafarm.core.exchanges.base import BookUnavailable
+
+    def boom(cfg, args):
+        raise BookUnavailable("spot pair 'ETH/USDC' not found on Hyperliquid")
+    monkeypatch.setattr(cli, "_build_snapshot", boom)
+
+    cli._dashboard(_cfg(), Namespace(paper=True, cross=False, watch=False))
+    assert "CANNOT RENDER DASHBOARD" in capsys.readouterr().out
+
+
 def test_build_snapshot_live_pulls_realized_funding(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "LOG_PATH", str(tmp_path / "events.jsonl"))
 
