@@ -5,17 +5,21 @@ A **non-custodial, deterministic** delta-neutral funding/points farming bot for
 pair so your net price exposure stays ~flat while the short perp leg collects
 funding (and accrues points/volume on your own account).
 
-> **Status: tested, and run live on Hyperliquid mainnet.** The single-venue (long
-> spot / short perp) loop is built, hardened, and tested — 182 tests; the perp leg
-> always carries the builder code, and the short is set 1x isolated then read back
-> after entry (all verifiable here with `pytest`). It has been run live on mainnet:
-> the delta-neutral pair filled and the builder fee accrued on-chain to a dedicated
-> builder wallet. That live receipt lives **on-chain** (Hyperliquid referral state),
+> **Status: complete, tested, and run live on Hyperliquid mainnet — a stable
+> reference implementation.** The single-venue (long spot / short perp) loop is
+> built, hardened, and tested — **189 tests**; the perp leg always carries the
+> builder code, and the short is set 1x isolated then read back after entry (all
+> verifiable here with `pytest`). It trades **HYPE** and the Unit-bridged **BTC/ETH**
+> spot markets (`UBTC`/`UETH`), and signs day-to-day with a **dedicated Hyperliquid
+> agent wallet that cannot withdraw**. It has been run live on mainnet: the
+> delta-neutral pair filled and the builder fee accrued on-chain to a dedicated
+> builder wallet — that receipt lives **on-chain** (Hyperliquid referral state),
 > not in this repo. The cross-venue rail (HL leg + Lighter hedge) has also been
-> proven live end-to-end — a delta-neutral pair opened on both venues, verified
-> net-flat from raw on-chain positions, then flattened. Those live receipts live
-> on-chain (HL referral state + venue positions), not in this repo. Working,
-> tested software — not investment advice and not a yield guarantee.
+> proven live end-to-end — a pair opened on both venues, verified net-flat from raw
+> on-chain positions, then flattened. Working, tested software — not investment
+> advice and not a yield guarantee. See
+> [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md) for the design, the
+> money-safety model, and the bugs caught before they cost real money.
 
 ## Verify the live run
 
@@ -112,6 +116,10 @@ tolerance, so a half-filled pair can't hide.
 ## What it does
 
 - **Strategy:** `long {COIN} spot` + `short {COIN} perp` on Hyperliquid. Delta ≈ 0.
+  `{COIN}` is HYPE by default; **BTC and ETH** are supported via `SPOT_COIN`, because
+  Hyperliquid lists their spot as the Unit-bridged `UBTC/USDC` / `UETH/USDC` (the
+  perp coin and the spot token differ). Any market you add must have matching
+  perp/spot `szDecimals` — see Known Limitations in the engineering notes.
 - **Edge gate:** it only enters when the expected funding over your stated hold
   period clears the full round-trip cost (both legs, both sides, including the
   builder fee). Thin or negative funding ⇒ it refuses to trade. See
@@ -142,12 +150,13 @@ deterministic code you can read.
 
 Two keys, separated by design:
 
-- `HL_AGENT_KEY` — the key that signs orders. The architecture splits this from
-  your main wallet so a dedicated limited HL agent/API wallet can sign day-to-day
-  runs. **Current state, stated plainly:** the dedicated agent wallet is the next
-  hardening step and is **not yet wired** — today `HL_AGENT_KEY` is the main wallet.
-  The agent/main split is tracked on the public roadmap and lands before any
-  unattended or scaled run.
+- `HL_AGENT_KEY` — the key that signs orders. This is a **dedicated Hyperliquid
+  agent wallet** (an `approveAgent` key) created with `deltafarm approve-agent`,
+  separated from your main wallet by design. It can place and cancel orders but
+  **cannot withdraw or transfer funds** — Hyperliquid transfers are signed by the
+  account owner, so a leaked agent key cannot drain the account; the worst case is
+  bounded trading loss, itself capped by the isolated-margin pin, the spend caps,
+  and the kill switch. HL agent keys are time-boxed — re-approve before expiry.
 - `HL_MAIN_KEY` — your main wallet key, used **only once** by
   `deltafarm approve-builder`. Leave it unset for all normal runs.
 
@@ -217,6 +226,7 @@ python -m venv .venv
 copy .env.example .env        # then fill it in (see comments in the file)
 
 deltafarm approve-builder     # once, with HL_MAIN_KEY set (main wallet)
+deltafarm approve-agent       # once: create a dedicated agent key that can't withdraw
 deltafarm run                 # enters the basis pair (if the edge clears cost)
 deltafarm status              # show perp + spot positions (delta should be ~0)
 deltafarm monitor             # poll funding/delta; auto-exit when the edge is gone
