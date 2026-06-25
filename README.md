@@ -5,6 +5,8 @@
 ![Tests](https://img.shields.io/badge/tests-195%20passing-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-~80%25-brightgreen)
 
+![deltafarm live dashboard](docs/dashboard.png)
+
 A **non-custodial, deterministic** delta-neutral funding/points farming bot for
 [Hyperliquid](https://hyperliquid.xyz). It runs a long-spot / short-perp basis
 pair so your net price exposure stays ~flat while the short perp leg collects
