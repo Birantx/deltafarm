@@ -1,5 +1,10 @@
 # deltafarm
 
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Tests](https://img.shields.io/badge/tests-195%20passing-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-~80%25-brightgreen)
+
 A **non-custodial, deterministic** delta-neutral funding/points farming bot for
 [Hyperliquid](https://hyperliquid.xyz). It runs a long-spot / short-perp basis
 pair so your net price exposure stays ~flat while the short perp leg collects
@@ -7,7 +12,7 @@ funding (and accrues points/volume on your own account).
 
 > **Status: complete, tested, and run live on Hyperliquid mainnet — a stable
 > reference implementation.** The single-venue (long spot / short perp) loop is
-> built, hardened, and tested — **189 tests**; the perp leg always carries the
+> built, hardened, and tested — **195 tests**; the perp leg always carries the
 > builder code, and the short is set 1x isolated then read back after entry (all
 > verifiable here with `pytest`). It trades **HYPE** and the Unit-bridged **BTC/ETH**
 > spot markets (`UBTC`/`UETH`), and signs day-to-day with a **dedicated Hyperliquid

@@ -1,6 +1,6 @@
 [project]
 name = "deltafarm"
-version = "0.0.1"
+version = "0.3.0"
 description = "Non-custodial delta-neutral funding/points farming bot for Hyperliquid"
 readme = "README.md"
 license = { text = "MIT" }
